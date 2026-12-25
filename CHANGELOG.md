@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.8.0
+
+### New
+
+- Speak to the assistant: hold the right Ctrl key, talk, let go, and the words are in the chat for you to read before you send them. They can also
+  be sent at once, and the key can be another one. Switch it on under *Settings → Chat → Voice*, which downloads about 500 MB once. Your voice is
+  understood on your PC and never leaves it.
+- Ask about a screenshot: point at it in the pill, or pick a picture in Win+V, and press the chat button. The picture goes along with your question.
+- Conversations are kept on your PC. The clock at the top of the chat lists them, to go on with or to delete. *Settings → Chat* can switch that off.
+- What you have done with copied texts can use a model of its own, a faster one for example.
+
 ## 0.7.0
 
 ### New
