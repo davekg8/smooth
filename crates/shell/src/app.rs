@@ -13,7 +13,7 @@ use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{tr, Tongue};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -214,6 +214,8 @@ pub struct App {
     pub reveal: bool,
     /// The process that writes an answer in the chat.
     pub answering: crate::chat::Running,
+    /// The one that works on something copied.
+    pub helping: crate::chat::Running,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -309,6 +311,7 @@ impl App {
             taking: None,
             reveal: false,
             answering: Default::default(),
+            helping: Default::default(),
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
@@ -1020,6 +1023,11 @@ impl App {
             }
             Msg::Release(a) => self.newest(a),
             Msg::Chat(turn, e) => self.answered(turn, e),
+            Msg::Help(turn, e) => self.helped(turn, e),
+            Msg::Models(v) => {
+                st.models = v;
+                self.dirty |= topic::VIEW;
+            }
             Msg::Fetched(v) => {
                 if st.update.busy() {
                     st.update.stage = Stage::Fetching(v);
@@ -1072,10 +1080,11 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        smooth_core::i18n::set_polish(match cfg.general.language {
-            Lang::Auto => sys.polish,
-            Lang::En => false,
-            Lang::Pl => true,
+        smooth_core::i18n::set(match cfg.general.language {
+            Lang::Auto => sys.tongue,
+            Lang::En => Tongue::English,
+            Lang::Pl => Tongue::Polish,
+            Lang::Fr => Tongue::French,
         });
         let dark = match cfg.look.theme {
             Theme::Dark => true,
@@ -1528,7 +1537,7 @@ impl App {
             }
             What::Clips => self.open_clips(),
             What::Chat => {
-                self.st.helper = crate::chat::find(self.st.cfg.chat.who).is_some();
+                self.look_for_helper();
                 self.set_field(Some(Field::Chat));
             }
             What::Home => {
@@ -1568,7 +1577,7 @@ impl App {
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
-                self.st.helper = crate::chat::find(self.st.cfg.chat.who).is_some();
+                self.look_for_helper();
             }
             _ => {}
         }
@@ -1937,9 +1946,10 @@ impl App {
             self.take_over();
             self.look_around();
         }
-        if was.chat != now.chat {
+        // Another model goes on with the same conversation, another assistant cannot.
+        if was.chat.who != now.chat.who {
             self.new_chat();
-            self.st.helper = crate::chat::find(now.chat.who).is_some();
+            self.look_for_helper();
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

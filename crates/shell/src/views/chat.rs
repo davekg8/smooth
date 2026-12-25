@@ -39,6 +39,16 @@ pub fn draw(ui: &mut Ui) {
         }
         ui.icon_button(top.cut_right(38.0).center(34.0, 34.0), gl, l, act).tip = Some(l.into());
     }
+    if st.helper {
+        top.cut_left(8.0);
+        let name = st.model();
+        let w = (ui.p.measure(&name, 12.5, 600) + 44.0).min(top.w);
+        let r = top.cut_left(w).center(w, 32.0);
+        ui.p.fill(r, 12.0, c.well);
+        ui.text(&name, rect(r.x + 13.0, r.y, r.w - 40.0, r.h), 12.5, 600, c.dim);
+        ui.p.icon(g::DOWN, rect(r.right() - 28.0, r.y, 20.0, r.h), 9.0, c.dim);
+        ui.spot(r, &format!("{}: {name}", tr("Model")), 12.0, Act::Open(What::Menu(Menu::Model)));
+    }
     a.cut_top(12.0);
     if !st.helper {
         ui.empty(rect(a.x, a.y, a.w, a.h - 60.0), g::CHAT, &tr("{} is not on this PC yet").replace("{}", who), tr("It answers with your own account, without a key"));

@@ -16,8 +16,10 @@ struct Item {
 }
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
+/// No sign in front.
+const NONE: char = ' ';
 /// Marks a line that only says something.
-const QUESTION: char = ' ';
+const QUESTION: char = '?';
 
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
 pub fn question(st: &State, id: &str) -> String {
@@ -108,6 +110,14 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
+        Menu::Model => {
+            let now = st.cfg.chat.model();
+            let one = |(id, label): (String, String)| {
+                let glyph = if id == now { g::CHECK } else { NONE };
+                Some(Item { glyph, label, act: Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.chat.choose(id.clone()))), bad: false })
+            };
+            st.choices().into_iter().map(one).collect()
+        }
         Menu::Tray(pid) => vec![bad(g::STOP, tr("End task"), Act::EndProcess(*pid))],
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
@@ -163,7 +173,10 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.spot(r, &i.label, 11.0, i.act);
         let mut q = r.inset(11.0, 0.0);
         let col = if i.bad { c.bad } else { c.text };
-        ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });
+        let sign = q.cut_left(16.0);
+        if i.glyph != NONE {
+            ui.p.icon(i.glyph, sign, 14.0, if i.bad { c.bad } else { c.dim });
+        }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
     }

@@ -190,7 +190,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl));
+            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Français" => Lang::Fr));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -346,6 +346,12 @@ fn rows(l: &mut List, p: Page) {
             } else {
                 l.button(who.name(), tr("Needs its command line tool, from the maker"), tr("Install"), Act::ChatSetUp);
             }
+            if st.helper {
+                l.button(tr("Model"), &st.model(), tr("Choose"), Act::Open(What::Menu(Menu::Model)));
+                if who == Helper::Claude {
+                    l.note(tr("With some plans Fable is billed apart from the subscription."));
+                }
+            }
             l.note(tr(
                 "The answers come from Claude Code or from Google Antigravity, with the account you are signed in to there and within its limits. Smooth needs no key and never sees your password.",
             ));
@@ -441,7 +447,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on or use it: questions in the chat (Anthropic or Google), weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on or use it: questions and texts for the assistant (Anthropic or Google), weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

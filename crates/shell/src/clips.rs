@@ -146,6 +146,8 @@ impl App {
         self.dirty |= topic::LISTS;
     }
     pub fn open_clips(&mut self) {
+        self.stop_help();
+        self.look_for_helper();
         self.st.drafts.insert(Field::Clips, TextBox::default());
         self.st.now = util::local_now();
         self.sort_clips(Sort::All);
@@ -204,7 +206,16 @@ impl App {
             _ => {
                 let Some(id) = on else { return false };
                 let text = self.st.drafts.get(&Field::Clips);
+                // What the assistant made of it stands in its place.
+                let helped = self.st.help_for(id).is_some() && self.help_done().is_some();
                 let act = match k {
+                    VK_RETURN if helped => {
+                        if ctrl {
+                            Act::HelpCopy
+                        } else {
+                            Act::HelpPaste
+                        }
+                    }
                     VK_RETURN if ctrl => Act::StashCopy(id),
                     VK_RETURN => Act::Paste(id),
                     VK_P if ctrl => Act::StashPin(id),
@@ -245,7 +256,11 @@ impl App {
         }
     }
     pub fn copy_item(&mut self, id: u64) {
-        let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        if let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) {
+            self.copy_kind(k);
+        }
+    }
+    pub fn copy_kind(&mut self, k: StashKind) {
         if self.put(&k) {
             self.keep(k);
             self.close(true);
@@ -254,12 +269,16 @@ impl App {
     }
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.
     pub fn paste(&mut self, id: u64) {
-        let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        if let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) {
+            self.paste_kind(k);
+        }
+    }
+    pub fn paste_kind(&mut self, k: StashKind) {
         let to = self.before();
         // Windows does not pass keys on to a program that may do more than we may.
         let blocked = to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
         if blocked || self.run.hands_off {
-            return self.copy_item(id);
+            return self.copy_kind(k);
         }
         // Moving up is for when nobody is looking any more.
         self.close(false);

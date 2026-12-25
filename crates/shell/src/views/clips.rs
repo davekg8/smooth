@@ -5,6 +5,7 @@ use crate::icons::BIG;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::{Align, TextStyle};
+use smooth_core::chat::{signed_out, Chore};
 use smooth_core::i18n::{plural, tr};
 use smooth_core::stash::{Sort, StashItem, StashKind};
 use smooth_core::{rect, Rect};
@@ -239,6 +240,9 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     let (st, c) = (ui.st, ui.c);
     ui.card(a);
     let mut a = a.inset(12.0, 12.0);
+    if let Some(h) = st.help_for(i.id) {
+        return helped(ui, h, a);
+    }
     let mut row = a.cut_bottom(36.0);
     let mut more = vec![(g::COPY, tr("Only copy"), Act::StashCopy(i.id))];
     match &i.kind {
@@ -262,6 +266,15 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     }
     facts.retain(|f| !f.is_empty());
     ui.center(&facts.join(" · "), a.cut_bottom(18.0), 11.5, 400, c.dim);
+    if st.helper && matches!(&i.kind, StashKind::Text(t) if i.link().is_none() && i.color().is_none() && t.trim().chars().count() > 2) {
+        a.cut_bottom(8.0);
+        for pair in Chore::ALL.chunks(2).rev() {
+            for (t, r) in pair.iter().zip(a.cut_bottom(32.0).columns(2, 6.0)) {
+                ui.button(r, None, chore(*t).0, Kind::Normal, Act::Help(i.id, *t));
+            }
+            a.cut_bottom(6.0);
+        }
+    }
     if !matches!(i.kind, StashKind::Text(_)) {
         ui.center(&title(i), a.cut_bottom(22.0), 14.0, 600, c.text);
     }
@@ -323,6 +336,45 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
         }
         _ => tile(ui, i, a.center(96.0, 96.0), 22.0),
     }
+}
+/// What to press, and what stands above the result.
+fn chore(t: Chore) -> (&'static str, &'static str) {
+    match t {
+        Chore::Correct => (tr("Correct"), tr("Corrected")),
+        Chore::Translate => (tr("Translate"), tr("Translated")),
+        Chore::Shorten => (tr("Summarise"), tr("In short")),
+        Chore::Explain => (tr("Explain"), tr("Explained")),
+    }
+}
+/// What the assistant makes of the selected text, in the place of that text.
+fn helped(ui: &mut Ui, h: &Help, mut a: Rect) {
+    let c = ui.c;
+    let mut row = a.cut_bottom(36.0);
+    a.cut_bottom(10.0);
+    let back = if h.busy { (g::STOP, tr("Stop")) } else { (g::BACK, tr("Back")) };
+    ui.icon_button(row.cut_right(36.0).center(34.0, 34.0), back.0, back.1, Act::HelpClose).tip = Some(back.1.into());
+    if h.busy {
+        ui.p.fill(row, 14.0, c.well);
+        ui.center(tr("Thinking…"), row, 13.0, 600, c.dim);
+    } else if h.trouble.is_none() && !h.text.is_empty() {
+        ui.icon_button(row.cut_right(36.0).center(34.0, 34.0), g::COPY, tr("Only copy"), Act::HelpCopy).tip = Some(tr("Only copy").into());
+        row.cut_right(6.0);
+        ui.button(row, None, tr("Paste"), Kind::Primary, Act::HelpPaste);
+    } else if h.trouble.as_ref().is_some_and(|t| signed_out(t)) {
+        row.cut_right(6.0);
+        ui.button(row, None, tr("Sign in"), Kind::Primary, Act::ChatSetUp);
+    }
+    ui.text(chore(h.task).1, a.cut_top(24.0).inset(3.0, 0.0), 12.5, 600, c.accent);
+    a.cut_top(4.0);
+    let a = a.inset(3.0, 2.0);
+    let (text, ink) = match &h.trouble {
+        Some(t) if t.is_empty() => (tr("That did not work").to_string(), c.bad),
+        Some(t) => (t.clone(), c.bad),
+        None => (h.text.chars().take(1600).collect(), c.text),
+    };
+    ui.p.clip(a);
+    ui.p.text(&text, a, TextStyle { size: 13.0, weight: 400, align: Align::Left, color: ink, wrap: true });
+    ui.p.unclip();
 }
 /// A picture as large as fits, but a small one is not blown up much.
 fn framed(ui: &Ui, b: &smooth_compose::Bitmap, a: Rect) {

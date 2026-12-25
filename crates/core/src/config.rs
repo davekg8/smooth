@@ -54,7 +54,7 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
-choice!(Lang { Auto, En, Pl });
+choice!(Lang { Auto, En, Pl, Fr });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
@@ -143,6 +143,23 @@ pub struct Config {
 #[serde(default)]
 pub struct ChatCfg {
     pub who: Helper,
+    /// The model of each, by the name its tool has for it. Empty: whatever the tool takes by itself.
+    pub claude: String,
+    pub gemini: String,
+}
+impl ChatCfg {
+    pub fn model(&self) -> &str {
+        match self.who {
+            Helper::Claude => &self.claude,
+            Helper::Gemini => &self.gemini,
+        }
+    }
+    pub fn choose(&mut self, model: String) {
+        match self.who {
+            Helper::Claude => self.claude = model,
+            Helper::Gemini => self.gemini = model,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

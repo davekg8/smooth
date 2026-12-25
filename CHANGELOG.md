@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.0
+
+### New
+
+- Smooth speaks French. It does so by itself on a French Windows; otherwise choose it under *Settings → General → Language*. To-dos and events
+  understand it too: “Réunion vendredi à 15h30”.
+- Choose the model that answers, next to Claude and Gemini in the chat or under *Settings → Chat*. The conversation goes on with the new one.
+- In what you copied (Win+V), a text can be corrected, translated, summed up or explained by the assistant. Read what comes back, then press Enter
+  to paste it where you were writing. Nothing is sent unless you press one of these buttons.
+
 ## 0.6.0
 
 ### New

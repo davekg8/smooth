@@ -228,6 +228,11 @@ Claude gets a single tool, the search on the web; no files, no commands, no serv
 needs a permission, since nobody is there to give one. The question reaches Claude through its input, and Antigravity as the value of `-p`, with words in
 front of it, so nothing that is typed can become an option.
 
+The same goes for a copied text (`Chore` in `core/chat.rs`), except that it stands alone: an order of its own, no tools at all, and a session that Claude
+Code does not keep. The text is marked as material, and what comes back is only shown; it is pasted when the user says so.
+
+The names of Claude's models are aliases that always mean the newest. Those of Antigravity depend on the account, so `agy` is asked for them once.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its

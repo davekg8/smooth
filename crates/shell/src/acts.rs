@@ -376,6 +376,18 @@ impl App {
                 self.ask(q);
             }
             Act::ChatNew => self.new_chat(),
+            Act::Help(id, t) => self.help(id, t),
+            Act::HelpClose => self.stop_help(),
+            Act::HelpPaste => {
+                if let Some(t) = self.help_done() {
+                    self.paste_kind(StashKind::Text(t));
+                }
+            }
+            Act::HelpCopy => {
+                if let Some(t) = self.help_done() {
+                    self.copy_kind(StashKind::Text(t));
+                }
+            }
             Act::ChatStop => self.stop_chat(),
             Act::ChatCopy(n) => {
                 if let Some(t) = self.st.chat.lines.get(n).map(|l| l.text.clone()) {

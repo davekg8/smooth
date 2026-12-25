@@ -1,6 +1,7 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::chat::Chore;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
@@ -67,6 +68,8 @@ pub enum Menu {
     File(String),
     Bar,
     Power,
+    /// Which model answers.
+    Model,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(u32),
@@ -219,6 +222,12 @@ pub enum Act {
     /// Open the chat and ask this.
     Ask(String),
     ChatNew,
+    /// Have the assistant do something with a copied text.
+    Help(u64, Chore),
+    /// What came of it: put it where the user was writing, copy it, or forget it.
+    HelpPaste,
+    HelpCopy,
+    HelpClose,
     ChatStop,
     /// Copy one of the answers.
     ChatCopy(usize),
@@ -263,6 +272,17 @@ pub struct Chat {
     pub trouble: Option<String>,
     /// Counts the questions, to tell late answers from awaited ones.
     pub turn: u64,
+}
+
+/// What the assistant makes of something that was copied.
+#[derive(Clone, Debug)]
+pub struct Help {
+    /// What it is about, in the stash.
+    pub id: u64,
+    pub task: Chore,
+    pub text: String,
+    pub busy: bool,
+    pub trouble: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -425,6 +445,11 @@ pub struct State {
     pub chat: Chat,
     /// Whether the tool of the chosen helper is on this computer.
     pub helper: bool,
+    /// The models of Antigravity, once it has told them.
+    pub models: Vec<(String, String)>,
+    pub help: Option<Help>,
+    /// Counts them, to know late answers.
+    pub helps: u64,
 
     // The interface itself.
     pub tab: Tab,
@@ -508,6 +533,9 @@ impl State {
             timer: None,
             chat: Default::default(),
             helper: false,
+            models: vec![],
+            help: None,
+            helps: 0,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -640,6 +668,25 @@ impl State {
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }
+    /// The help on show with this copied thing, if there is any.
+    pub fn help_for(&self, id: u64) -> Option<&Help> {
+        self.help.as_ref().filter(|h| h.id == id)
+    }
+    /// The models to choose from: what to ask for, and what to show. The first is the tool's own choice.
+    pub fn choices(&self) -> Vec<(String, String)> {
+        use smooth_core::config::Helper;
+        let own = (String::new(), smooth_core::i18n::tr("Default").to_string());
+        let list = match self.cfg.chat.who {
+            Helper::Claude => smooth_core::chat::CLAUDE.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+            Helper::Gemini => self.models.clone(),
+        };
+        [own].into_iter().chain(list).collect()
+    }
+    /// What the chosen model is called.
+    pub fn model(&self) -> String {
+        let m = self.cfg.chat.model();
+        self.choices().into_iter().find(|c| c.0 == m).map_or(m.to_string(), |c| c.1)
+    }
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
@@ -650,7 +697,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default() });
         let d = Date::new(2026, 12, 24);
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {
