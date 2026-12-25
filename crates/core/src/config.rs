@@ -44,6 +44,10 @@ choice!(
     /// Who answers in the chat, by its own command line tool and the account it is signed in with.
     Helper { Claude, Gemini }
 );
+choice!(
+    /// The part of the bar an island is in.
+    Zone { Middle, Left, Right }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -180,7 +184,11 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// From left to right, all three parts of the bar.
     pub order: Vec<Island>,
+    /// Those at the edges of the screen; the others are in the middle.
+    pub left: Vec<Island>,
+    pub right: Vec<Island>,
     pub all_screens: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
@@ -306,6 +314,8 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            left: vec![],
+            right: vec![],
             all_screens: true,
             hide: Hide::Never,
             reserve_space: true,
@@ -316,6 +326,40 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
         }
+    }
+}
+impl Bar {
+    pub fn zone(&self, i: Island) -> Zone {
+        if self.left.contains(&i) {
+            Zone::Left
+        } else if self.right.contains(&i) {
+            Zone::Right
+        } else {
+            Zone::Middle
+        }
+    }
+    /// Put an island into a part of the bar, in front of another one there or at its end.
+    pub fn put(&mut self, i: Island, z: Zone, before: Option<Island>) {
+        for v in [&mut self.left, &mut self.right, &mut self.order] {
+            v.retain(|x| *x != i);
+        }
+        match z {
+            Zone::Left => self.left.push(i),
+            Zone::Right => self.right.push(i),
+            Zone::Middle => {}
+        }
+        let at = before.and_then(|b| self.order.iter().position(|x| *x == b)).unwrap_or(self.order.len());
+        self.order.insert(at, i);
+        self.sort();
+    }
+    fn sort(&mut self) {
+        let mut order = std::mem::take(&mut self.order);
+        order.sort_by_key(|i| match self.zone(*i) {
+            Zone::Left => 0,
+            Zone::Middle => 1,
+            Zone::Right => 2,
+        });
+        self.order = order;
     }
 }
 impl Default for Home {
@@ -407,6 +451,13 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        for v in [&mut self.bar.left, &mut self.bar.right] {
+            let mut seen = std::collections::HashSet::new();
+            v.retain(|i| seen.insert(*i));
+        }
+        let left = self.bar.left.clone();
+        self.bar.right.retain(|i| !left.contains(i));
+        self.bar.sort();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         if !self.look.accent.is_empty() && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -447,6 +498,22 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn islands_go_to_the_edges_and_back() {
+        use Island::*;
+        let mut b = Bar { order: vec![Cpu, Status, Pill, Apps], ..Default::default() };
+        b.put(Status, Zone::Right, None);
+        b.put(Apps, Zone::Left, None);
+        b.put(Cpu, Zone::Left, Some(Apps));
+        assert_eq!((b.order.as_slice(), b.zone(Pill)), ([Cpu, Apps, Pill, Status].as_slice(), Zone::Middle));
+        let c = Config { bar: b.clone(), ..Default::default() };
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        b.put(Cpu, Zone::Middle, None);
+        assert_eq!(b.order, [Apps, Pill, Cpu, Status]);
+        // Written by hand, in any order and in two places at once.
+        let c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"cpu\"]\nleft = [\"cpu\", \"cpu\"]\nright = [\"cpu\", \"status\"]\n").bar;
+        assert_eq!((c.order.as_slice(), c.right.as_slice()), ([Cpu, Pill, Apps, Status].as_slice(), [Status].as_slice()));
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

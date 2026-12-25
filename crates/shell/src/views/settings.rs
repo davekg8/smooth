@@ -238,10 +238,16 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands along the bar to arrange them."));
+            l.note(tr("Drag islands along the bar to arrange them, or to the left or right edge of the screen to keep them there."));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+            }
+            l.section(tr("Where they are"));
+            for i in cfg.bar.order.iter().copied() {
+                let now = cfg.bar.zone(i);
+                let to = |z: Zone| -> Change { Rc::new(move |c: &mut Config| c.bar.put(i, z, None)) };
+                l.pick(island_name(i), "", &[(tr("Left"), Zone::Left), (tr("Middle"), Zone::Middle), (tr("Right"), Zone::Right)].map(|(n, z)| (n, now == z, to(z))));
             }
             l.section(tr("Apps"));
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);

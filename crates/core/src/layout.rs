@@ -1,5 +1,6 @@
-//! Where the islands go: side by side, the whole row in the middle of the screen.
+//! Where the islands go: side by side, in the middle of the screen or at its edges.
 
+use crate::config::Zone;
 use crate::{rect, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -15,10 +16,45 @@ pub struct Placed<K> {
     pub w: f32,
 }
 
-/// A row of islands, centred as a whole.
-pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
-    let total = items.iter().map(|i| i.w + gap).sum::<f32>() - gap;
-    let mut x = ((width - total) / 2.0).round();
+/// How wide a row is.
+fn total<K>(items: &[Item<K>], gap: f32) -> f32 {
+    (items.iter().map(|i| i.w + gap).sum::<f32>() - gap).max(0.0)
+}
+
+/// Three rows of islands: at the left edge, in the middle of the screen, at the right edge. The middle one gives way
+/// if another reaches it.
+pub fn rows<K: Copy>(left: &[Item<K>], middle: &[Item<K>], right: &[Item<K>], width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
+    let end = width - margin - total(right, gap);
+    let first = if left.is_empty() { f32::MIN } else { margin + total(left, gap) + gap };
+    let last = if right.is_empty() { f32::MAX } else { end - gap - total(middle, gap) };
+    let x = ((width - total(middle, gap)) / 2.0).round();
+    let mut out = row(left, margin, gap);
+    out.extend(row(middle, x.min(last).max(first), gap));
+    out.extend(row(right, end, gap));
+    out
+}
+
+/// Which of the three rows a point belongs to, given how wide each of them is without the thing that is being
+/// moved: the borders must not depend on where that is, or it would jump to and fro.
+pub fn zone_at(x: f32, (left, middle, right): (f32, f32, f32), width: f32, margin: f32) -> Zone {
+    // There is always a bit of the edge that counts.
+    const EDGE: f32 = 48.0;
+    let (a, b) = if middle > 0.0 {
+        let half = (width - middle) / 2.0;
+        ((margin + left + half) / 2.0, (width - margin - right + width - half) / 2.0)
+    } else {
+        (width / 3.0, width * 2.0 / 3.0)
+    };
+    if x < a.max(EDGE) {
+        Zone::Left
+    } else if x > b.min(width - EDGE) {
+        Zone::Right
+    } else {
+        Zone::Middle
+    }
+}
+
+fn row<K: Copy>(items: &[Item<K>], mut x: f32, gap: f32) -> Vec<Placed<K>> {
     let mut out = Vec::with_capacity(items.len());
     for i in items {
         out.push(Placed { kind: i.kind, x, w: i.w });
@@ -28,26 +64,36 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
 }
 
 /// One island of a row takes a different width and the others make room for it. `hold` says which
-/// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
+/// point of it stays where it was: 0 is the left edge, 1 the right one. Who stands apart from it only moves
+/// when it is reached. Who no longer fits is left out.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
     let Some(at) = row.iter().position(|p| p.kind == who) else { return row.to_vec() };
     let (old, last) = (row[at], (width - margin - w).max(margin));
     let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(margin, last), w, ..old };
     let mut out = vec![new];
+    let apart = |a: &Placed<K>, b: &Placed<K>| b.x - a.x - a.w > gap + 1.0;
     let mut x = new.x;
-    for p in row[..at].iter().rev() {
+    for k in (0..at).rev() {
+        let p = row[k];
         x -= gap + p.w;
+        if apart(&p, &row[k + 1]) {
+            x = x.min(p.x);
+        }
         if x < margin {
             break;
         }
-        out.insert(0, Placed { x, ..*p });
+        out.insert(0, Placed { x, ..p });
     }
     let mut x = new.x + new.w + gap;
-    for p in &row[at + 1..] {
+    for k in at + 1..row.len() {
+        let p = row[k];
+        if apart(&row[k - 1], &p) {
+            x = x.max(p.x);
+        }
         if x + p.w > width - margin {
             break;
         }
-        out.push(Placed { x, ..*p });
+        out.push(Placed { x, ..p });
         x += p.w + gap;
     }
     out
@@ -104,6 +150,43 @@ mod tests {
     }
     fn it(k: char, w: f32) -> Item<char> {
         Item { kind: k, w }
+    }
+    /// One row in the middle, as it is unless somebody moves an island to an edge.
+    fn row(items: &[Item<char>], width: f32, gap: f32) -> Vec<Placed<char>> {
+        rows(&[], items, &[], width, gap, 8.0)
+    }
+    #[test]
+    fn three_rows_keep_out_of_each_others_way() {
+        let (l, m, r) = ([it('a', 100.0), it('b', 50.0)], [it('p', 200.0)], [it('s', 150.0)]);
+        let p = rows(&l, &m, &r, 1000.0, 8.0, 8.0);
+        assert_eq!(p.iter().map(|p| (p.kind, p.x)).collect::<Vec<_>>(), [('a', 8.0), ('b', 116.0), ('p', 400.0), ('s', 842.0)]);
+        // A long row on one side pushes the middle over, but never off the screen.
+        let p = rows(&[it('a', 500.0)], &m, &r, 1000.0, 8.0, 8.0);
+        assert_eq!((p[1].x, p[2].x), (516.0, 842.0));
+        let p = rows(&l, &m, &[it('s', 500.0)], 1000.0, 8.0, 8.0);
+        assert_eq!((p[2].x, p[3].x), (284.0, 492.0));
+        assert!(rows::<char>(&[], &[], &[], 1000.0, 8.0, 8.0).is_empty());
+    }
+    #[test]
+    fn those_at_the_edges_stay_until_they_are_reached() {
+        let r = rows(&[it('a', 100.0)], &[it('m', 60.0), it('p', 200.0)], &[it('s', 150.0)], 1000.0, 8.0, 8.0);
+        let p = grow(&r, 'p', 400.0, 0.5, 1000.0, 8.0, 8.0);
+        assert_eq!((p[0], p[3]), (r[0], r[3]));
+        assert_eq!(p[1].x + 60.0 + 8.0, p[2].x, "its neighbour still moves with it");
+        let p = grow(&r, 'p', 700.0, 0.5, 1000.0, 8.0, 8.0);
+        assert!(p.windows(2).all(|w| w[1].x >= w[0].x + w[0].w + 8.0) && p.iter().all(|p| p.x >= 8.0 && p.x + p.w <= 992.0), "{p:?}");
+        // One at the edge grows into the screen.
+        let p = grow(&r, 's', 380.0, 1.0, 1000.0, 8.0, 8.0);
+        assert_eq!((p[3].x, p[2]), (612.0, Placed { x: 404.0, ..r[2] }));
+    }
+    #[test]
+    fn the_edges_are_for_what_is_brought_there() {
+        let at = |x, w| zone_at(x, w, 1920.0, 8.0);
+        assert_eq!([at(100.0, (0.0, 1200.0, 0.0)), at(400.0, (0.0, 1200.0, 0.0)), at(1850.0, (0.0, 1200.0, 0.0))], [Zone::Left, Zone::Middle, Zone::Right]);
+        // More room for a row that has something in it already.
+        assert_eq!((at(400.0, (300.0, 600.0, 0.0)), at(500.0, (300.0, 600.0, 0.0))), (Zone::Left, Zone::Middle));
+        assert_eq!([at(100.0, (0.0, 0.0, 0.0)), at(960.0, (0.0, 0.0, 0.0)), at(1800.0, (0.0, 0.0, 0.0))], [Zone::Left, Zone::Middle, Zone::Right]);
+        assert_eq!((at(10.0, (0.0, 1900.0, 0.0)), at(1910.0, (0.0, 1900.0, 0.0))), (Zone::Left, Zone::Right), "even beside a full bar");
     }
     fn even(p: &[Placed<char>]) -> bool {
         p.windows(2).all(|w| (w[1].x - w[0].x - w[0].w - 8.0).abs() < 1e-3)

@@ -11,14 +11,14 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 > far. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 > **This is a fork** of [fursonek/smooth](https://github.com/fursonek/smooth), changed since December 2026. It adds a chat with Claude or
-> Gemini and gets its updates from here.
+> Gemini and islands at the edges of the screen, and gets its updates from here.
 
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
 activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
-screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
+screen, at the bottom or at the top, in the middle unless you take an island to the left or right edge: it stays there. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
 sides.
 

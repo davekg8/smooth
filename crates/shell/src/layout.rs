@@ -3,8 +3,8 @@ use crate::state::State;
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::config::{Edge, Island, Zone};
+use smooth_core::layout::{fit_apps, grow, rows, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -36,14 +36,18 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    let mut placed = row(&items, ctx.w, GAP);
+    let part = |z| items.iter().filter(|i| st.cfg.bar.zone(i.kind) == z).copied().collect::<Vec<_>>();
+    let mut placed = rows(&part(Zone::Left), &part(Zone::Middle), &part(Zone::Right), ctx.w, GAP, MARGIN);
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
+        // A panel stays over its island. One at an edge opens into the screen, and one next to the pill away from it.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
-        let hold = match at.cmp(&mid) {
-            Ordering::Less => 1.0,
-            Ordering::Equal => 0.5,
-            Ordering::Greater => 0.0,
+        let hold = match (st.cfg.bar.zone(i), at.cmp(&mid)) {
+            (Zone::Left, _) => 0.0,
+            (Zone::Right, _) => 1.0,
+            _ if st.cfg.bar.zone(Island::Pill) != Zone::Middle => 0.5,
+            (_, Ordering::Less) => 1.0,
+            (_, Ordering::Equal) => 0.5,
+            (_, Ordering::Greater) => 0.0,
         };
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
     }
@@ -107,6 +111,23 @@ mod tests {
                 }
                 for (i, r) in &v {
                     assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{i:?} {r:?} on {w}x{h}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn nothing_overlaps_wherever_the_islands_are() {
+        let sh = shared();
+        for n in 0..3usize.pow(5) {
+            let (_, mut st) = screen(0.0, 0.0);
+            for (k, i) in [Island::Pill, Island::Status, Island::Apps, Island::Cpu, Island::Memory].into_iter().enumerate() {
+                st.cfg.bar.put(i, Zone::ALL[n / 3usize.pow(k as u32) % 3], None);
+            }
+            for w in [1920.0, 1080.0] {
+                for grown in [None, Some((Island::Pill, (640.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
+                    let v = islands(&st, &sh, &mut screen(w, 900.0).0, grown);
+                    assert!(v.windows(2).all(|p| p[1].1.x >= p[0].1.right() + GAP - 1.0), "{v:?}");
+                    assert!(v.iter().all(|p| p.1.x >= MARGIN - 1.0 && p.1.right() <= w - MARGIN + 1.0), "{v:?}");
                 }
             }
         }

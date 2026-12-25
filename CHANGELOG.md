@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.0
+
+### New
+
+- Islands can live at the left and right edge of the screen as well as in the middle. Drag one there, or choose its place under
+  *Settings → Bar → Where they are*. What was in the middle stays in the middle until you move it.
+
 ## 0.5.0
 
 ### New
