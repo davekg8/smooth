@@ -89,7 +89,7 @@ pub fn topics(w: &What) -> u32 {
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
-        What::Chat => CHAT | EDIT | VIEW,
+        What::Chat => CHAT | EDIT | VIEW | ICONS,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
@@ -145,7 +145,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
-        What::Chat => ("chat".into(), format!("{:?}", st.cfg.chat.who)),
+        What::Chat => ("chat".into(), format!("{:?}{}", st.cfg.chat.who, st.talks_open)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),

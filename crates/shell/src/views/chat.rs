@@ -33,8 +33,13 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut top = a.cut_top(36.0);
     ui.segments(top.cut_left(190.0), &choices(st));
-    for (gl, l, act) in [(g::CLOSE, tr("Close"), Act::Close), (g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Chat))), (g::ADD, tr("New conversation"), Act::ChatNew)] {
-        if gl == g::ADD && chat.lines.is_empty() {
+    for (gl, l, act) in [
+        (g::CLOSE, tr("Close"), Act::Close),
+        (g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Chat))),
+        (g::CLOCK, tr("Conversations"), Act::Talks),
+        (g::ADD, tr("New conversation"), Act::ChatNew),
+    ] {
+        if gl == g::ADD && chat.lines.is_empty() && !st.talks_open || gl == g::CLOCK && st.talks.is_empty() {
             continue;
         }
         ui.icon_button(top.cut_right(38.0).center(34.0, 34.0), gl, l, act).tip = Some(l.into());
@@ -55,16 +60,50 @@ pub fn draw(ui: &mut Ui) {
         ui.button(rect(a.cx() - 90.0, a.cy() + 22.0, 180.0, 34.0), None, tr("Set it up"), Kind::Primary, Act::ChatSetUp);
         return;
     }
+    if st.talks_open {
+        ui.out.body = Some((a, st.talks.len() as f32 * ROW));
+        return;
+    }
     let mut foot = a.cut_bottom(46.0);
     a.cut_bottom(12.0);
+    if let Some(p) = &chat.attached {
+        let mut r = a.cut_bottom(66.0);
+        a.cut_bottom(10.0);
+        ui.p.fill(r, 14.0, c.well);
+        r = r.inset(7.0, 7.0);
+        picture(ui, p, r.cut_left(84.0), 9.0);
+        r.cut_left(12.0);
+        ui.icon_button(r.cut_right(36.0).center(32.0, 32.0), g::CLOSE, tr("Leave it out"), Act::Detach);
+        ui.text(tr("Ask about this picture"), r, 13.0, 600, c.text);
+    }
     let b = foot.cut_right(46.0);
     foot.cut_right(8.0);
-    ui.field(foot, Field::Chat, &tr("Ask {}").replace("{}", who), None, 14.0);
+    let hint = match st.voice.speak {
+        Speak::Off => tr("Ask {}").replace("{}", who),
+        Speak::Listening => tr("Listening…").into(),
+        Speak::Writing => tr("Writing it down…").into(),
+    };
+    ui.field(foot, Field::Chat, &hint, None, 14.0);
+    if st.voice.there {
+        // It lies on the field, whose text ends before it.
+        let on = st.voice.speak == Speak::Listening;
+        let r = rect(foot.right() - 44.0, foot.y, 40.0, foot.h);
+        ui.p.fill(r.center(38.0, 38.0), 12.0, c.raised);
+        if on {
+            ui.p.circle(r.cx(), r.cy(), 10.0 + 8.0 * st.voice.level, c.accent.alpha(0.3));
+        }
+        ui.p.icon(g::MIC, r, 16.0, if on { c.accent } else { c.dim });
+        let l = if on { tr("Stop listening") } else { tr("Speak") };
+        ui.spot(r.center(36.0, 36.0), l, 12.0, Act::Talk).tip = Some(l.into());
+    }
     let (gl, l, act) = if chat.busy { (g::STOP, tr("Stop"), Act::ChatStop) } else { (g::SEND, tr("Send"), Act::Submit(Field::Chat)) };
     ui.p.fill(b, 14.0, c.accent);
     ui.p.icon(gl, b, 16.0, c.on_accent);
     ui.spot(b, l, 14.0, act);
     if chat.lines.is_empty() {
+        if chat.attached.is_some() {
+            return;
+        }
         return ui.empty(a, g::CHAT, tr("What would you like to know?"), tr("You can also type a question in Start"));
     }
     let h = places(ui, a.w).1;
@@ -73,7 +112,46 @@ pub fn draw(ui: &mut Ui) {
     ui.out.end = Some(chat.busy && chat.lines.last().is_some_and(|l| l.text.is_empty()));
 }
 
+/// A line in the list of conversations.
+const ROW: f32 = 54.0;
+
+fn talks(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    for t in &st.talks {
+        let q = a.cut_top(ROW).inset(1.0, 2.0);
+        let title = t.title();
+        if t.id == st.chat.id {
+            ui.p.fill(q, 14.0, c.card);
+        }
+        ui.spot(q, &title, 14.0, Act::TalkOpen(t.id));
+        let mut r = q.inset(12.0, 0.0);
+        ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::DELETE, tr("Delete"), Act::TalkDelete(t.id)).detail = title.clone();
+        r.cut_right(8.0);
+        ui.text(&title, rect(r.x, r.y + 7.0, r.w, 20.0), 13.5, 600, c.text);
+        ui.text(&format!("{} · {}", t.who.name(), super::home::ago(st, t.at)), rect(r.x, r.y + 27.0, r.w, 17.0), 11.5, 400, c.dim);
+    }
+}
+
+/// A picture that fills its place, or the place alone until it is there.
+fn picture(ui: &Ui, path: &str, r: Rect, radius: f32) {
+    if !ui.p.sees(r) {
+        return;
+    }
+    match ui.st.icon(&format!("preview:{path}")) {
+        Some(b) => {
+            let k = (r.w / b.w as f32).min(r.h / b.h as f32);
+            ui.p.image(&b, r.center(b.w as f32 * k, b.h as f32 * k), radius, 1.0);
+        }
+        None => {
+            ui.p.fill(r, radius, ui.c.track);
+            ui.p.icon(g::PICTURE, r, 18.0, ui.c.dim);
+        }
+    }
+}
+
 enum Part {
+    Picture(String),
     Mine(String),
     Block(Block),
     Copy(usize),
@@ -112,6 +190,10 @@ fn places(ui: &Ui, w: f32) -> (Vec<(Part, Rect)>, f32) {
             y += GAP;
         }
         if l.mine {
+            if let Some(p) = &l.picture {
+                out.push((Part::Picture(p.clone()), rect(w - 8.0 - 220.0, y, 220.0, 130.0)));
+                y += 136.0;
+            }
             let most = w * 0.8 - 2.0 * BUBBLE;
             let wide = ui.p.shared().measure(&l.text, SIZE, 400, None).0.ceil() + 1.0;
             let tw = wide.min(most);
@@ -156,6 +238,9 @@ fn places(ui: &Ui, w: f32) -> (Vec<(Part, Rect)>, f32) {
 }
 
 pub fn body(ui: &mut Ui) {
+    if ui.st.talks_open {
+        return talks(ui);
+    }
     let c = ui.c;
     let w = ui.p.area().w;
     let wrap = |size, weight, color| TextStyle { size, weight, align: Align::Left, color, wrap: true };
@@ -171,6 +256,10 @@ pub fn body(ui: &mut Ui) {
                 ui.spot(r, tr("Copy the answer"), 9.0, Act::ChatCopy(n));
             }
             Part::SignIn => drop(ui.button(r, None, tr("Sign in"), Kind::Primary, Act::ChatSetUp)),
+            Part::Picture(p) => {
+                picture(ui, &p, r, 12.0);
+                ui.spot(r, tr("Open"), 12.0, Act::Url(p));
+            }
             _ if !seen => {}
             Part::Mine(t) => {
                 ui.p.fill(r, 15.0, c.accent);

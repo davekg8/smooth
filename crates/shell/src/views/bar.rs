@@ -120,6 +120,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
+            Pill::Listen => (tr("Listening…").into(), Act::Talk),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
@@ -510,6 +511,19 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
+        Pill::Listen => {
+            let v = &st.voice;
+            let on = v.speak == Speak::Listening;
+            f.gap(12.0);
+            f.add(28.0, |ui, r| {
+                // It grows with the voice.
+                ui.p.circle(r.cx(), r.cy(), if on { 9.0 + 5.0 * v.level } else { 9.0 }, c.accent.alpha(0.3));
+                ui.p.icon(g::MIC, r, 14.0, if on { c.accent } else { c.dim });
+            });
+            f.gap(9.0);
+            f.text(if on { tr("Listening…") } else { tr("Writing it down…") }, 13.5, 600, c.text);
+            f.gap(20.0);
+        }
         Pill::Idle => {
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));

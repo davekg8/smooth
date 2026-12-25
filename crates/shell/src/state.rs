@@ -70,6 +70,8 @@ pub enum Menu {
     Power,
     /// Which model answers.
     Model,
+    /// And which one works on copied texts.
+    TextModel,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(u32),
@@ -222,6 +224,19 @@ pub enum Act {
     /// Open the chat and ask this.
     Ask(String),
     ChatNew,
+    /// The list of conversations, or back from it.
+    Talks,
+    TalkOpen(u64),
+    TalkDelete(u64),
+    TalksClear,
+    /// Ask about a picture.
+    AskAbout(String),
+    Detach,
+    /// Begin to listen, or end it.
+    Talk,
+    VoiceGet,
+    VoiceStop,
+    VoiceRemove,
     /// Have the assistant do something with a copied text.
     Help(u64, Chore),
     /// What came of it: put it where the user was writing, copy it, or forget it.
@@ -263,6 +278,10 @@ pub struct Hit {
 /// The conversation in the chat. It lasts until a new one begins or Smooth ends.
 #[derive(Clone, Debug, Default)]
 pub struct Chat {
+    /// Under which it is remembered; 0 until something is said.
+    pub id: u64,
+    /// A picture that goes with the next question.
+    pub attached: Option<String>,
     pub lines: Vec<smooth_core::chat::Line>,
     /// What the helper calls this conversation.
     pub session: Option<String>,
@@ -271,6 +290,31 @@ pub struct Chat {
     /// What went wrong the last time.
     pub trouble: Option<String>,
     /// Counts the questions, to tell late answers from awaited ones.
+    pub turn: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Speak {
+    #[default]
+    Off,
+    Listening,
+    /// The words are on their way.
+    Writing,
+}
+/// Talking instead of typing.
+#[derive(Clone, Debug, Default)]
+pub struct Voice {
+    /// The recogniser is on this computer.
+    pub there: bool,
+    /// How much of it has arrived, 0–1, while it is being fetched.
+    pub fetching: Option<f32>,
+    pub trouble: Option<String>,
+    pub speak: Speak,
+    /// How loud it is, 0–1.
+    pub level: f32,
+    /// By holding the key, and not with the button.
+    pub by_key: bool,
+    /// Counts them, to know what is late.
     pub turn: u64,
 }
 
@@ -364,6 +408,8 @@ pub struct Shot {
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
+    /// Somebody is talking to the assistant.
+    Listen,
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
@@ -443,6 +489,10 @@ pub struct State {
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
     pub chat: Chat,
+    /// All that are remembered, the newest first, and whether the chat shows this list.
+    pub talks: Vec<smooth_core::chat::Talk>,
+    pub talks_open: bool,
+    pub voice: Voice,
     /// Whether the tool of the chosen helper is on this computer.
     pub helper: bool,
     /// The models of Antigravity, once it has told them.
@@ -532,6 +582,9 @@ impl State {
             recent: vec![],
             timer: None,
             chat: Default::default(),
+            talks: vec![],
+            talks_open: false,
+            voice: Default::default(),
             helper: false,
             models: vec![],
             help: None,
@@ -610,7 +663,9 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        if self.voice.speak != Speak::Off {
+            Pill::Listen
+        } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
@@ -681,6 +736,16 @@ impl State {
             Helper::Gemini => self.models.clone(),
         };
         [own].into_iter().chain(list).collect()
+    }
+    /// The same for copied texts, where the first means the one of the chat.
+    pub fn text_choices(&self) -> Vec<(String, String)> {
+        let mut v = self.choices();
+        v[0].1 = smooth_core::i18n::tr("The same as in the chat").into();
+        v
+    }
+    pub fn text_model(&self) -> String {
+        let m = self.cfg.chat.texts();
+        self.text_choices().into_iter().find(|c| c.0 == m).map_or(m.to_string(), |c| c.1)
     }
     /// What the chosen model is called.
     pub fn model(&self) -> String {

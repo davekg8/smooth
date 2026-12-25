@@ -110,13 +110,19 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
-        Menu::Model => {
-            let now = st.cfg.chat.model();
+        Menu::Model | Menu::TextModel => {
+            let texts = *m == Menu::TextModel;
+            let now = if texts { st.cfg.chat.texts() } else { st.cfg.chat.model() };
             let one = |(id, label): (String, String)| {
                 let glyph = if id == now { g::CHECK } else { NONE };
-                Some(Item { glyph, label, act: Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.chat.choose(id.clone()))), bad: false })
+                Some(Item {
+                    glyph,
+                    label,
+                    act: Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| if texts { c.chat.choose_texts(id.clone()) } else { c.chat.choose(id.clone()) })),
+                    bad: false,
+                })
             };
-            st.choices().into_iter().map(one).collect()
+            if texts { st.text_choices() } else { st.choices() }.into_iter().map(one).collect()
         }
         Menu::Tray(pid) => vec![bad(g::STOP, tr("End task"), Act::EndProcess(*pid))],
         Menu::Stash(id) => {

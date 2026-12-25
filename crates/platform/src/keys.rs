@@ -2,7 +2,7 @@
 //! rest of the program does, typing stays immediate.
 use crate::Post;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering::Relaxed};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::*;
@@ -29,12 +29,23 @@ pub enum Key {
     VolumeUp,
     VolumeDown,
     Mute,
+    /// The key for talking went down with no other; it came up; or something else was pressed with it.
+    Talk,
+    TalkEnd,
+    TalkOff,
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+/// The key to hold for talking, or 0. Windows and programs get it all the same.
+pub static TALK: AtomicU16 = AtomicU16::new(0);
+/// Whether it is held right now.
+pub fn talking() -> bool {
+    let k = TALK.load(Relaxed);
+    k != 0 && unsafe { GetAsyncKeyState(k as i32) } < 0
+}
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -58,13 +69,15 @@ struct Machine {
     alt: bool,
     shift: bool,
     alt_kept: bool,
+    /// The key for talking is held, and nothing else has been pressed.
+    talk: bool,
     down: [bool; 256],
     /// Keys whose press never got to Windows.
     eaten: [bool; 256],
 }
 impl Default for Machine {
     fn default() -> Self {
-        Self { win: false, used: false, kept: false, alt: false, shift: false, alt_kept: false, down: [false; 256], eaten: [false; 256] }
+        Self { win: false, used: false, kept: false, alt: false, shift: false, alt_kept: false, talk: false, down: [false; 256], eaten: [false; 256] }
     }
 }
 #[derive(Debug, PartialEq, Default)]
@@ -80,6 +93,7 @@ struct On {
     volume: bool,
     clips: bool,
     switching: bool,
+    talk: u16,
 }
 
 /// The modifiers as Windows sees them.
@@ -117,6 +131,8 @@ impl Machine {
         let i = vk as usize & 255;
         let was = std::mem::replace(&mut self.down[i], down);
         let mut out = self.decide(vk, down, was, on);
+        let talk = self.talk(vk, down, was, on);
+        out.key = out.key.or(talk);
         if !down {
             out.swallow = std::mem::take(&mut self.eaten[i]);
         } else if !out.swallow {
@@ -125,6 +141,16 @@ impl Machine {
             self.eaten[i] = true;
         }
         out
+    }
+    fn talk(&mut self, vk: u16, down: bool, was: bool, on: &On) -> Option<Key> {
+        if on.talk != 0 && vk == on.talk {
+            if down && !was {
+                self.talk = !(0..256).any(|k| k != vk as usize && self.down[k]);
+                return self.talk.then_some(Key::Talk);
+            }
+            return (!down && std::mem::take(&mut self.talk)).then_some(Key::TalkEnd);
+        }
+        (down && std::mem::take(&mut self.talk)).then_some(Key::TalkOff)
     }
     fn decide(&mut self, vk: u16, down: bool, was: bool, on: &On) -> Verdict {
         let v = VIRTUAL_KEY(vk);
@@ -246,7 +272,14 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
+                let on = On {
+                    win: WIN.load(Relaxed),
+                    alt_tab: ALT_TAB.load(Relaxed),
+                    volume: VOLUME.load(Relaxed),
+                    clips: CLIPS.load(Relaxed),
+                    switching: SWITCHING.load(Relaxed),
+                    talk: TALK.load(Relaxed),
+                };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -324,7 +357,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false };
+    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false, talk: 0xA3 };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
@@ -408,8 +441,19 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false };
+        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false, talk: 0 };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn talking_is_holding_one_key_alone() {
+        let talk = |keys: &[(u16, bool)]| run(&mut Machine::default(), &ALL, keys).into_iter().map(|v| (v.key, v.swallow)).collect::<Vec<_>>();
+        const R: u16 = 0xA3;
+        assert_eq!(talk(&[(R, true), (R, true), (R, false)]), [(Some(Key::Talk), false), (None, false), (Some(Key::TalkEnd), false)]);
+        // Right Ctrl+C is a shortcut, and what is let go afterwards ends nothing.
+        assert_eq!(talk(&[(R, true), (0x43, true), (0x43, false), (R, false)]), [(Some(Key::Talk), false), (Some(Key::TalkOff), false), (None, false), (None, false)]);
+        assert_eq!(talk(&[(0xA0, true), (R, true), (R, false)]), [(None, false); 3]);
+        let mut m = Machine::default();
+        assert!(run(&mut m, &On { talk: 0, ..ALL }, &[(R, true), (R, false)]).iter().all(|v| v.key.is_none()));
     }
 }

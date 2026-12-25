@@ -317,6 +317,12 @@ fn rows(l: &mut List, p: Page) {
                 |c| c.general.clips_key ^= true,
             );
             l.section(tr("All shortcuts"));
+            let hold = match cfg.chat.talk_key {
+                TalkKey::RightCtrl => Some(tr("Right Ctrl")),
+                TalkKey::RightShift => Some(tr("Right Shift")),
+                TalkKey::F9 => Some("F9"),
+                TalkKey::Off => None,
+            };
             for (k, t) in [
                 ("Win", tr("Start and search")),
                 ("Win + 1…9", tr("Open or switch to an app on the bar")),
@@ -327,7 +333,10 @@ fn rows(l: &mut List, p: Page) {
                 ("Alt + Tab", tr("Switch windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
-            ] {
+            ]
+            .into_iter()
+            .chain(hold.filter(|_| st.voice.there).map(|k| (k, tr("Hold to speak"))))
+            {
                 if let Some(q) = l.row(t, "", 190.0) {
                     let w = l.ui.p.measure(k, 12.5, 600) + 20.0;
                     let r = rect(q.right() - w, q.cy() - 13.0, w, 26.0);
@@ -352,10 +361,34 @@ fn rows(l: &mut List, p: Page) {
                     l.note(tr("With some plans Fable is billed apart from the subscription."));
                 }
             }
+            if st.helper {
+                l.button(tr("Model for copied texts"), &st.text_model(), tr("Choose"), Act::Open(What::Menu(Menu::TextModel)));
+            }
             l.note(tr(
                 "The answers come from Claude Code or from Google Antigravity, with the account you are signed in to there and within its limits. Smooth needs no key and never sees your password.",
             ));
             l.note(tr("Claude can search the web, but cannot open your files or run anything. What you ask goes to the maker of the assistant."));
+            l.section(tr("Voice"));
+            let v = &st.voice;
+            match v.fetching {
+                Some(p) => l.button(tr("Speak to the assistant"), &format!("{} {:.0}%", tr("On its way:"), p * 100.0), tr("Cancel"), Act::VoiceStop),
+                None if v.there => {
+                    l.pick(
+                        tr("Hold to speak"),
+                        tr("The words appear in the chat when you let go"),
+                        picks!(cfg.chat.talk_key, chat.talk_key; tr("Right Ctrl") => TalkKey::RightCtrl, tr("Right Shift") => TalkKey::RightShift, "F9" => TalkKey::F9, tr("None") => TalkKey::Off),
+                    );
+                    l.toggle(tr("Send at once"), tr("Without a look at what was understood"), cfg.chat.send_voice, |c| c.chat.send_voice ^= true);
+                    l.button(tr("Speech recognition"), tr("Takes 700 MB on this PC"), tr("Remove"), Act::VoiceRemove);
+                }
+                None => l.button(tr("Speak to the assistant"), v.trouble.as_deref().unwrap_or(tr("Downloads about 500 MB, once")), tr("Download"), Act::VoiceGet),
+            }
+            l.note(tr("Your voice is understood on this PC and goes nowhere; only the words are sent, when you ask. Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), run by sherpa-onnx (Apache 2.0)."));
+            l.section(tr("Conversations"));
+            l.toggle(tr("Remember conversations"), tr("On this PC, the last hundred"), cfg.chat.keep, |c| c.chat.keep ^= true);
+            if !st.talks.is_empty() {
+                l.button(tr("Delete all conversations"), "", tr("Delete"), Act::TalksClear);
+            }
         }
         Page::Ai => {
             l.section(tr("Where the numbers come from"));

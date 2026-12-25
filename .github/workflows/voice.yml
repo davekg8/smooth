@@ -1,0 +1,46 @@
+# What `smooth --hear` needs, as a release of this repository that never changes: those who publish the model replace their files now and then.
+# A preview, so that it is never taken for a version of Smooth.
+name: voice
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/voice.yml, .github/voice.py, crates/platform/src/hear.rs]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: voice
+
+jobs:
+  voice:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FROM: https://github.com/k2-fsa/sherpa-onnx/releases/download
+      LIB: sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-no-tts
+      MODEL: sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is it there already?
+        id: look
+        run: |
+          if gh release view voice-1 --json assets --jq '.assets[].name' 2> /dev/null | grep -qx voice.zip; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.look.outputs.new == 'yes'
+        run: rustup update stable --no-self-update && rustup default stable && cargo build --release --locked -p smooth-shell
+      - if: steps.look.outputs.new == 'yes'
+        run: |
+          curl -fsSL --retry 3 -o lib.tar.bz2 "$FROM/v2.0.4/$LIB.tar.bz2"
+          curl -fsSL --retry 3 -o model.tar.bz2 "$FROM/asr-models/$MODEL.tar.bz2"
+          tar -xjf lib.tar.bz2 && tar -xjf model.tar.bz2
+      - name: Check, try, pack
+        if: steps.look.outputs.new == 'yes'
+        run: python .github/voice.py "$LIB" "$MODEL" target/release/smooth.exe
+      - if: steps.look.outputs.new == 'yes'
+        run: |
+          gh release create voice-1 voice.zip --prerelease --target "$GITHUB_SHA" --title "Speech recognition" \
+            --notes "Not a version of Smooth. It is what Smooth downloads when you switch voice on: sherpa-onnx 2.0.4 (Apache 2.0) with ONNX Runtime (MIT) and Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0)."

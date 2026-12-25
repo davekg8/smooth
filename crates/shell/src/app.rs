@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, TalkKey, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{tr, Tongue};
 use smooth_core::release::{Memory, News, Version};
@@ -83,6 +83,8 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// The key for talking has been held long enough.
+    Talk,
 }
 
 struct TrayMenu {
@@ -107,6 +109,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub talks: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -128,6 +131,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub stats: Sender<Option<bool>>,
     pub clips: Sender<()>,
+    pub voice: Sender<crate::voice::Cmd>,
     pub loader: Loader,
 }
 
@@ -246,6 +250,9 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.talks = store::load(&file("chats.json"));
+        crate::chat::sweep(&st.talks);
+        st.voice.there = crate::voice::there();
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -258,6 +265,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
+            voice: crate::voice::start(&link),
             loader: Loader::new(&link),
         };
         let mut a = App {
@@ -554,6 +562,7 @@ impl App {
                 self.dirty |= topic::PILL | topic::NOTES;
             }
             Tick::Paste => self.go_on_pasting(),
+            Tick::Talk => self.talk(true),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
             Tick::Windows => {
@@ -1024,6 +1033,14 @@ impl App {
             Msg::Release(a) => self.newest(a),
             Msg::Chat(turn, e) => self.answered(turn, e),
             Msg::Help(turn, e) => self.helped(turn, e),
+            Msg::Level(turn, l) => self.level_heard(turn, l),
+            Msg::Recorded(turn, r) => self.recorded(turn, r),
+            Msg::Said(turn, r) => self.said(turn, r),
+            Msg::VoiceGet(v) => {
+                st.voice.fetching = st.voice.fetching.map(|_| v);
+                self.dirty |= topic::VIEW;
+            }
+            Msg::VoiceDone(r) => self.voice_done(r),
             Msg::Models(v) => {
                 st.models = v;
                 self.dirty |= topic::VIEW;
@@ -1198,7 +1215,15 @@ impl App {
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
-        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips) {
+        let talk = match self.st.cfg.chat.talk_key {
+            _ if !on || !self.st.voice.there => 0,
+            TalkKey::RightCtrl => 0xA3,
+            TalkKey::RightShift => 0xA1,
+            TalkKey::F9 => 0x78,
+            TalkKey::Off => 0,
+        };
+        keys::TALK.store(talk, Relaxed);
+        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips || talk != 0) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1400,7 +1425,7 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        st.voice.speak != Speak::Off || st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -1538,6 +1563,7 @@ impl App {
             What::Clips => self.open_clips(),
             What::Chat => {
                 self.look_for_helper();
+                self.st.talks_open = false;
                 self.set_field(Some(Field::Chat));
             }
             What::Home => {
@@ -1588,6 +1614,9 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        if p.what == What::Chat && !self.st.voice.by_key {
+            self.talk_off();
+        }
         self.commit_field();
         self.set_field(None);
         self.forget_password();
@@ -1940,7 +1969,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, c.chat.talk_key)
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2006,6 +2035,9 @@ impl App {
         }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
+        }
+        if u.talks {
+            ok &= store::save(&file("chats.json"), &st.talks).is_ok();
         }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.

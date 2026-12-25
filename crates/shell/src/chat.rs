@@ -1,15 +1,17 @@
 //! The chat. The answers come from the makers' own command line tools, `claude` and `agy`, signed in with the
 //! account the user has there. Smooth starts them, hands over the question, and reads what they print; it never
 //! sees a password, a token or a key.
-use crate::app::App;
+use crate::app::{App, Tick};
 use crate::jobs::{Link, Msg};
-use crate::state::{Help, What};
+use crate::state::{Field, Help, What};
 use crate::views::topic;
-use smooth_core::chat::{read, Chore, Event, Line, LONGEST};
+use smooth_core::chat::{forget, lost, read, remember, so_far, with_picture, Chore, Event, Line, Talk, LONGEST};
 use smooth_core::config::Helper;
 use smooth_core::i18n::tr;
 use smooth_core::stash::StashKind;
-use smooth_platform::util::{data_dir, run, thread};
+use smooth_platform::image;
+use smooth_platform::util::{self, data_dir, run, thread};
+use std::cell::Cell;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -63,6 +65,9 @@ struct Question {
     model: String,
     text: String,
     session: Option<String>,
+    /// What was said before, for when the assistant does not know it.
+    before: Vec<Line>,
+    picture: Option<PathBuf>,
     /// Something that stands alone, with an order of its own: nothing of it is kept, and nothing looked up.
     order: Option<String>,
 }
@@ -87,6 +92,9 @@ fn command(q: &Question, exe: &PathBuf) -> Command {
             if let Some(m) = model {
                 c.args(["--model", m]);
             }
+            if q.picture.is_some() {
+                c.args(["--input-format", "stream-json"]);
+            }
             // With a key it would bill that instead of using the account.
             c.env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN");
         }
@@ -101,12 +109,26 @@ fn command(q: &Question, exe: &PathBuf) -> Command {
             c.args(["--output-format", "stream-json", "--disable-slash-commands", "-p"]);
             c.arg(match (&q.order, &q.session) {
                 (Some(o), _) => format!("{o}\n\nThe text:\n\n{}", q.text),
-                (_, None) => format!("{MANNER}\n\n{}", q.text),
-                (_, Some(_)) => format!("The user says: {}", q.text),
+                (_, None) => format!("{MANNER}\n\n{}{}", look(q), told(q)),
+                (_, Some(_)) => format!("{}The user says: {}", look(q), told(q)),
             });
         }
     }
     c
+}
+
+/// The words of a question, after what the assistant should know but does not.
+fn told(q: &Question) -> String {
+    if q.session.is_some() {
+        q.text.clone()
+    } else {
+        so_far(&q.before, &q.text)
+    }
+}
+/// Antigravity takes no pictures along, but may open what is in its own folder.
+fn look(q: &Question) -> String {
+    let name = q.picture.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+    name.map_or(String::new(), |n| format!("The user has attached a picture: the file {n} in the current folder. Open it and look at it before you answer.\n\n"))
 }
 
 /// The models Antigravity offers to this account.
@@ -127,9 +149,21 @@ fn models(link: &Link) {
 fn ask(link: &Link, running: &Running, q: Question, turn: u64, wrap: fn(u64, Event) -> Msg) {
     let (link, running) = (link.clone(), running.clone());
     thread("chat", move || {
-        let tell = |e| link.send(wrap(turn, e));
-        if let Err(e) = answer(&tell, &running, &q) {
-            tell(Event::Failed(e.to_string()));
+        let send = |e| link.send(wrap(turn, e));
+        let again = Cell::new(false);
+        let said = Cell::new(false);
+        let tell = |e: Event| match e {
+            // Their makers tidy up after some weeks. We still know what was said, so it is told once more.
+            Event::Failed(why) if q.session.is_some() && !said.get() && lost(&why) => again.set(true),
+            e => {
+                said.set(said.get() || matches!(e, Event::More(_)));
+                send(e)
+            }
+        };
+        let r = answer(&tell, &running, &q);
+        let r = if again.get() { answer(&send, &running, &Question { session: None, ..q.clone() }) } else { r };
+        if let Err(e) = r {
+            send(Event::Failed(e.to_string()));
         }
     });
 }
@@ -144,7 +178,11 @@ fn answer(tell: &dyn Fn(Event), running: &Running, q: &Question) -> std::io::Res
     let mut p = c.spawn()?;
     *running.lock().unwrap() = Some(p.id());
     if let (Some(mut i), Helper::Claude) = (p.stdin.take(), who) {
-        let _ = i.write_all(q.text.as_bytes());
+        let text = if q.order.is_some() { q.text.clone() } else { told(q) };
+        let _ = match &q.picture {
+            Some(p) => i.write_all(with_picture(&text, &std::fs::read(p)?).as_bytes()),
+            None => i.write_all(text.as_bytes()),
+        };
     }
     // Read next to the answer, or a tool that complains a lot would wait for ever.
     let err = p.stderr.take().map(|mut e| {
@@ -199,21 +237,52 @@ fn stop(running: &Running) {
     }
 }
 
+/// Pictures of conversations that were not kept.
+pub fn sweep(talks: &[Talk]) {
+    let kept = |p: &std::path::Path| talks.iter().flat_map(|t| &t.lines).any(|l| l.picture.as_deref().is_some_and(|k| std::path::Path::new(k) == p));
+    for f in std::fs::read_dir(data_dir().join("chat")).into_iter().flatten().flatten().map(|f| f.path()) {
+        let ours = f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("picture-"));
+        if ours && !kept(&f) {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+/// A copy of a picture where the assistant may look, no larger than it can make use of.
+fn stage(from: &str, now: i64) -> windows::core::Result<PathBuf> {
+    let dir = data_dir().join("chat");
+    let _ = std::fs::create_dir_all(&dir);
+    let to = dir.join(format!("picture-{now}.png"));
+    image::save_png(&to, &image::load(from, 2000)?)?;
+    Ok(to)
+}
+
 impl App {
     /// A question for the chat, from its own field or from the search.
     pub fn ask(&mut self, text: String) {
-        let c = &mut self.st.chat;
-        if text.is_empty() || c.busy {
+        if text.is_empty() || self.st.chat.busy {
             return;
         }
+        self.st.talks_open = false;
+        let now = util::now();
+        let picture = match self.st.chat.attached.take().map(|p| stage(&p, now)) {
+            Some(Err(e)) => return self.say(tr("This file cannot be read"), &e.message()),
+            p => p.and_then(|p| p.ok()),
+        };
+        let c = &mut self.st.chat;
+        if c.id == 0 {
+            // Never the same twice, whatever the clock does.
+            c.id = self.st.talks.iter().map(|t| t.id + 1).max().unwrap_or(0).max(now.max(1) as u64);
+        }
+        let before = c.lines.clone();
         c.turn += 1;
         c.busy = true;
         c.trouble = None;
-        c.lines.push(Line { mine: true, text: text.clone() });
+        c.lines.push(Line { mine: true, text: text.clone(), picture: picture.as_ref().map(|p| p.to_string_lossy().into_owned()) });
         c.lines.push(Line::default());
         let cfg = &self.st.cfg.chat;
-        let q = Question { who: cfg.who, model: cfg.model().into(), text, session: c.session.clone(), order: None };
+        let q = Question { who: cfg.who, model: cfg.model().into(), text, session: c.session.clone(), before, picture, order: None };
         ask(&self.link, &self.answering, q, c.turn, Msg::Chat);
+        self.keep_talk();
         self.dirty |= topic::CHAT;
     }
     pub fn answered(&mut self, turn: u64, e: Event) {
@@ -244,6 +313,53 @@ impl App {
             }
         }
         self.dirty |= topic::CHAT;
+        if !self.st.chat.busy {
+            self.keep_talk();
+        }
+    }
+
+    // What is remembered.
+
+    fn keep_talk(&mut self) {
+        let c = &self.st.chat;
+        if !self.st.cfg.chat.keep || c.id == 0 {
+            return;
+        }
+        let lines = c.lines.iter().filter(|l| l.mine || !l.text.trim().is_empty()).cloned().collect();
+        let t = Talk { id: c.id, at: util::now(), who: self.st.cfg.chat.who, session: c.session.clone(), lines };
+        let gone = remember(&mut self.st.talks, t);
+        self.talks_changed(gone);
+    }
+    fn talks_changed(&mut self, gone: Vec<String>) {
+        let ours = data_dir().join("chat");
+        for p in gone.iter().map(std::path::Path::new).filter(|p| p.starts_with(&ours)) {
+            let _ = std::fs::remove_file(p);
+        }
+        self.unsaved.talks = true;
+        self.after(Tick::Save, 500);
+        self.dirty |= topic::CHAT;
+    }
+    pub fn open_talk(&mut self, id: u64) {
+        let Some(t) = self.st.talks.iter().find(|t| t.id == id).cloned() else { return };
+        self.new_chat();
+        // It goes on with the one who knows it.
+        self.set(|c| c.chat.who = t.who);
+        (self.st.chat.id, self.st.chat.session, self.st.chat.lines) = (t.id, t.session, t.lines);
+        self.set_field(Some(Field::Chat));
+    }
+    pub fn delete_talk(&mut self, id: u64) {
+        if self.st.chat.id == id {
+            self.new_chat();
+            self.st.talks_open = true;
+        }
+        let gone = forget(&mut self.st.talks, id);
+        self.st.talks_open &= !self.st.talks.is_empty();
+        self.talks_changed(gone);
+    }
+    pub fn clear_talks(&mut self) {
+        while let Some(id) = self.st.talks.first().map(|t| t.id) {
+            self.delete_talk(id);
+        }
     }
     /// Is the tool of the chosen assistant here, and what does it offer?
     pub fn look_for_helper(&mut self) {
@@ -265,7 +381,8 @@ impl App {
         self.st.help = Some(Help { id, task, text: String::new(), busy: !long, trouble });
         if !long {
             let cfg = &self.st.cfg.chat;
-            let q = Question { who: cfg.who, model: cfg.model().into(), text, session: None, order: Some(task.order()) };
+            let model = Some(cfg.texts()).filter(|m| !m.is_empty()).unwrap_or(cfg.model()).into();
+            let q = Question { who: cfg.who, model, text, session: None, before: vec![], picture: None, order: Some(task.order()) };
             ask(&self.link, &self.helping, q, self.st.helps, Msg::Help);
         }
         self.dirty |= topic::LISTS;
@@ -305,6 +422,7 @@ impl App {
     }
     pub fn new_chat(&mut self) {
         self.stop_chat();
+        self.st.talks_open = false;
         self.st.chat = crate::state::Chat { turn: self.st.chat.turn + 1, ..Default::default() };
     }
 }
@@ -316,7 +434,7 @@ mod tests {
         command(q, &PathBuf::from("x.exe")).get_args().map(|a| a.to_string_lossy().into_owned()).collect()
     }
     fn question(who: Helper, text: &str) -> Question {
-        Question { who, model: String::new(), text: text.into(), session: None, order: None }
+        Question { who, model: String::new(), text: text.into(), session: None, before: vec![], picture: None, order: None }
     }
     #[test]
     fn what_is_asked_never_becomes_an_option() {
@@ -339,6 +457,22 @@ mod tests {
         let q = Question { who: Helper::Gemini, ..q };
         assert!(has(&args(&q), "--model", "sonnet") && has(&args(&q), "--conversation", "abc"));
         assert!(!args(&question(Helper::Claude, "")).contains(&"--model".into()));
+    }
+    #[test]
+    fn pictures_go_the_way_each_of_them_knows() {
+        let q = |who| Question { picture: Some(r"C:\x\chat\picture-1.png".into()), ..question(who, "What is it?") };
+        assert!(args(&q(Helper::Claude)).windows(2).any(|w| w[0] == "--input-format" && w[1] == "stream-json"));
+        assert!(!args(&question(Helper::Claude, "")).contains(&"--input-format".into()));
+        let said = args(&q(Helper::Gemini)).pop().unwrap();
+        assert!(said.contains("the file picture-1.png in the current folder") && !said.contains("C:"));
+    }
+    #[test]
+    fn a_new_session_hears_what_was_said() {
+        let before = vec![Line { mine: true, text: "My name is Ada".into(), picture: None }];
+        let q = Question { before, ..question(Helper::Gemini, "What is my name?") };
+        assert!(args(&q).pop().unwrap().contains("My name is Ada"));
+        let q = Question { session: Some("c".into()), ..q };
+        assert!(!args(&q).pop().unwrap().contains("My name is Ada"));
     }
     #[test]
     fn copied_texts_get_no_tools_and_leave_no_trace() {

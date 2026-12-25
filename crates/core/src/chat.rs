@@ -1,14 +1,104 @@
 //! The chat: what the command line tools of Claude and Gemini say while they answer, and how an answer is laid out.
 use crate::config::Helper;
 use crate::i18n::{tongue, Tongue};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// One turn of a conversation.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Line {
     /// Written by the user.
     pub mine: bool,
     pub text: String,
+    /// A picture that came with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+}
+
+/// A conversation that is remembered.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Talk {
+    pub id: u64,
+    /// When something was said last.
+    pub at: i64,
+    pub who: Helper,
+    pub session: Option<String>,
+    pub lines: Vec<Line>,
+}
+impl Talk {
+    /// The first question, on one line.
+    pub fn title(&self) -> String {
+        let t = self.lines.iter().find(|l| l.mine).map_or("", |l| l.text.as_str());
+        t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect()
+    }
+    fn pictures(&self) -> impl Iterator<Item = String> + '_ {
+        self.lines.iter().filter_map(|l| l.picture.clone())
+    }
+}
+/// How many of them there can be.
+const TALKS: usize = 100;
+
+/// Put a conversation at the front of the list, in the place of what was known of it. Returns the pictures nobody needs any more.
+pub fn remember(all: &mut Vec<Talk>, t: Talk) -> Vec<String> {
+    all.retain(|x| x.id != t.id);
+    all.insert(0, t);
+    all.split_off(all.len().min(TALKS)).iter().flat_map(Talk::pictures).collect()
+}
+pub fn forget(all: &mut Vec<Talk>, id: u64) -> Vec<String> {
+    let gone = all.iter().filter(|x| x.id == id).flat_map(Talk::pictures).collect();
+    all.retain(|x| x.id != id);
+    gone
+}
+
+/// For an assistant that has forgotten a conversation, or never had it: what was said, as far as there is room.
+pub fn so_far(lines: &[Line], now: &str) -> String {
+    const ROOM: usize = 8000;
+    let mut parts = vec![];
+    let mut room = ROOM;
+    for l in lines.iter().rev().filter(|l| !l.text.trim().is_empty()) {
+        let n = l.text.chars().count();
+        if n > room {
+            break;
+        }
+        room -= n;
+        parts.push(format!("{}: {}", if l.mine { "User" } else { "Assistant" }, l.text.trim()));
+    }
+    if parts.is_empty() {
+        return now.into();
+    }
+    parts.reverse();
+    format!("This conversation has been going on for a while. What was said so far:\n\n{}\n\nNow the user says:\n\n{now}", parts.join("\n\n"))
+}
+/// Whether an assistant does not know the conversation it was to go on with.
+pub fn lost(trouble: &str) -> bool {
+    let t = trouble.to_lowercase();
+    (t.contains("conversation") || t.contains("session")) && ["not found", "no conversation", "no session", "does not exist", "unknown", "invalid"].iter().any(|w| t.contains(w))
+}
+
+/// A question with a picture, the way Claude Code reads it from its input.
+pub fn with_picture(text: &str, png: &[u8]) -> String {
+    let picture = serde_json::json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": base64(png) } });
+    let words = serde_json::json!({ "type": "text", "text": text });
+    serde_json::json!({ "type": "user", "message": { "role": "user", "content": [picture, words] } }).to_string() + "\n"
+}
+fn base64(b: &[u8]) -> String {
+    const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            out.push(if k <= c.len() { SIGNS[(n >> (18 - 6 * k)) as usize & 63] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// What the recogniser has understood; `None` for a line that is not its answer.
+pub fn said(json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    Some(v.get("text")?.as_str()?.trim().to_string())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -261,6 +351,39 @@ mod tests {
     fn a_long_answer_is_not_cut() {
         let long = "word ".repeat(500);
         assert_eq!(blocks(&long), [Block::Text(long.trim().into())]);
+    }
+    #[test]
+    fn conversations_are_remembered() {
+        let line = |mine, text: &str, picture: Option<&str>| Line { mine, text: text.into(), picture: picture.map(String::from) };
+        let talk = |id| Talk { id, at: id as i64, lines: vec![line(true, &format!("Question\n {id}"), Some(&format!("{id}.png"))), line(false, "Yes", None)], ..Default::default() };
+        let mut all = vec![];
+        for id in 1..=TALKS as u64 {
+            assert!(remember(&mut all, talk(id)).is_empty());
+        }
+        assert_eq!(remember(&mut all, talk(500)), ["1.png"]);
+        remember(&mut all, talk(7));
+        assert_eq!((all.len(), all[0].id, all[1].id, all[0].title().as_str()), (TALKS, 7, 500, "Question 7"));
+        assert_eq!((forget(&mut all, 500), forget(&mut all, 500)), (vec!["500.png".to_string()], vec![]));
+        let json = serde_json::to_string(&all).unwrap();
+        assert_eq!(serde_json::from_str::<Vec<Talk>>(&json).unwrap(), all);
+    }
+    #[test]
+    fn a_lost_conversation_is_told_again() {
+        let l = |mine, text: &str| Line { mine, text: text.into(), picture: None };
+        assert_eq!(so_far(&[], "Hi"), "Hi");
+        let t = so_far(&[l(true, "One?"), l(false, "Two."), l(false, " ")], "Three?");
+        assert!(t.contains("User: One?\n\nAssistant: Two.") && t.ends_with("Three?"));
+        let t = so_far(&[l(true, "old"), l(false, &"x".repeat(7999)), l(true, "z")], "Now");
+        assert!(!t.contains("old") && t.len() < 8300);
+        assert!(lost("No conversation found with session ID: 1") && !lost("You've hit your session limit") && !lost("Not logged in"));
+    }
+    #[test]
+    fn pictures_and_speech() {
+        assert_eq!(["", "f", "fo", "foo", "foob"].map(|s| base64(s.as_bytes())), ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
+        let v: Value = serde_json::from_str(&with_picture("What \"is\" it?", b"foo")).unwrap();
+        assert_eq!((v["message"]["content"][0]["source"]["data"].as_str(), v["message"]["content"][1]["text"].as_str()), (Some("Zm9v"), Some("What \"is\" it?")));
+        assert_eq!(said(r#"{"lang": "", "text": " Ne vous demandez pas. "}"#), Some("Ne vous demandez pas.".into()));
+        assert!(said("ready").is_none() && said("{}").is_none());
     }
     #[test]
     fn the_models_of_an_account() {

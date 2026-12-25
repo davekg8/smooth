@@ -221,7 +221,7 @@ comes forward instead. A message never puts a window away, as a click on the ico
 ## Chat
 
 Answers come from the makers' command line tools, `claude -p` and `agy -p`, which are signed in with the user's account. `shell/chat.rs` starts one
-process for each question, in an empty folder, and goes on with the same conversation by its id. `core/chat.rs` reads the lines of JSON they print, and
+process for each question, in a folder that holds nothing but pictures you asked about, and goes on with the same conversation by its id. `core/chat.rs` reads the lines of JSON they print, and
 turns simple Markdown into blocks. API keys in the environment are withheld from Claude Code, because it would bill them instead of using the account.
 
 Claude gets a single tool, the search on the web; no files, no commands, no servers of the user. Antigravity has no such switch, but refuses whatever
@@ -232,6 +232,20 @@ The same goes for a copied text (`Chore` in `core/chat.rs`), except that it stan
 Code does not keep. The text is marked as material, and what comes back is only shown; it is pasted when the user says so.
 
 The names of Claude's models are aliases that always mean the newest. Those of Antigravity depend on the account, so `agy` is asked for them once.
+
+`chats.json` keeps the last hundred conversations. One that is opened again goes on by its id; if its maker has forgotten it, or the assistant never knew
+it, what was said is told once more in front of the question. A picture is copied to the chat folder first. Claude gets it as part of the question,
+in the JSON its input can take. Antigravity takes no pictures, but may open files in its own folder, so it is told the name.
+
+## Voice
+
+`platform/keys.rs` only watches the key; Windows and programs get it too. It counts when it went down alone, and anything else pressed with it calls the
+recording off, so shortcuts stay what they are. The microphone is open from a moment after the key goes down until it comes up, three minutes at most.
+
+The words come from NVIDIA's Parakeet TDT 0.6B v3 through sherpa-onnx. That takes about 800 MB of memory, so it runs as `smooth --hear <folder>`, a process
+that starts when somebody begins to talk and ends ten minutes after the last time. `platform/hear.rs` calls the library directly; the layout of
+its settings belongs to one version of it. That is why `.github/workflows/voice.yml` puts that version and the model in a release of this repository,
+`voice-1`, and why every file has to have the sum written in `hear.rs` before it is used. A new version of either means new sums and `voice-2`.
 
 ## Uninstalling
 
@@ -275,6 +289,8 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
+| `chats.json`, `chat` | conversations, and the pictures that were asked about |
+| `voice` | the speech recogniser, if it was downloaded |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |

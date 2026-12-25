@@ -737,6 +737,8 @@ impl App {
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if self.st.voice.speak != Speak::Off => return self.talk_off(),
+            VK_ESCAPE if self.panel() == Some(&What::Chat) && self.st.talks_open => return self.act(Act::Talks, self.keyboard()),
             VK_ESCAPE if self.panel() == Some(&What::Clips) && self.st.help.is_some() => return self.stop_help(),
             VK_ESCAPE => {
                 match self.st.field {
@@ -999,6 +1001,7 @@ impl App {
             }
             Key::VolumeUp => self.volume(2),
             Key::VolumeDown => self.volume(-2),
+            Key::Talk | Key::TalkEnd | Key::TalkOff => self.talk_key(k),
             Key::Mute => {
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.st.sound.muted ^= true;

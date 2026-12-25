@@ -45,6 +45,10 @@ choice!(
     Helper { Claude, Gemini }
 );
 choice!(
+    /// What to hold while talking.
+    TalkKey { RightCtrl, RightShift, F9, Off }
+);
+choice!(
     /// The part of the bar an island is in.
     Zone { Middle, Left, Right }
 );
@@ -139,19 +143,54 @@ pub struct Config {
     pub chat: ChatCfg,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChatCfg {
     pub who: Helper,
     /// The model of each, by the name its tool has for it. Empty: whatever the tool takes by itself.
     pub claude: String,
     pub gemini: String,
+    /// The models for copied texts. Empty: the same as in the chat.
+    pub claude_texts: String,
+    pub gemini_texts: String,
+    /// Remember conversations.
+    pub keep: bool,
+    pub talk_key: TalkKey,
+    /// What was spoken goes off at once, without a look at it.
+    pub send_voice: bool,
+}
+impl Default for ChatCfg {
+    fn default() -> Self {
+        Self {
+            who: Helper::Claude,
+            claude: String::new(),
+            gemini: String::new(),
+            claude_texts: String::new(),
+            gemini_texts: String::new(),
+            keep: true,
+            talk_key: TalkKey::RightCtrl,
+            send_voice: false,
+        }
+    }
 }
 impl ChatCfg {
     pub fn model(&self) -> &str {
         match self.who {
             Helper::Claude => &self.claude,
             Helper::Gemini => &self.gemini,
+        }
+    }
+    /// The one for copied texts, if it is another.
+    pub fn texts(&self) -> &str {
+        match self.who {
+            Helper::Claude => &self.claude_texts,
+            Helper::Gemini => &self.gemini_texts,
+        }
+    }
+    pub fn choose_texts(&mut self, model: String) {
+        match self.who {
+            Helper::Claude => self.claude_texts = model,
+            Helper::Gemini => self.gemini_texts = model,
         }
     }
     pub fn choose(&mut self, model: String) {

@@ -152,9 +152,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
-        "chat" | "chat-empty" | "chat-setup" | "chat-wait" | "chat-trouble" => {
+        "chat" | "chat-list" | "chat-picture" | "chat-listen" | "chat-empty" | "chat-setup" | "chat-wait" | "chat-trouble" => {
             use smooth_core::chat::Line;
-            let line = |mine, text: &str| Line { mine, text: text.into() };
+            let line = |mine, text: &str| Line { mine, text: text.into(), picture: None };
             st.helper = name != "chat-setup";
             st.field = Some(Field::Chat);
             let first = "What is the difference between a process and a thread?";
@@ -167,6 +167,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             };
             st.chat.busy = name == "chat-wait";
             st.chat.trouble = (name == "chat-trouble").then(|| "Not logged in · Please run /login".into());
+            // Something to look at that every Windows has.
+            let sight = r"C:\Windows\Web\Screen\img105.jpg".to_string();
+            if name == "chat-picture" {
+                st.chat.lines = vec![Line { picture: Some(sight.clone()), ..line(true, "Where is this?") }, line(false, "It looks like a lake in the mountains, early in the morning.")];
+                st.chat.attached = Some(sight);
+            }
+            st.voice.there = matches!(name, "chat-picture" | "chat-listen");
+            if name == "chat-listen" {
+                (st.voice.speak, st.voice.level) = (Speak::Listening, 0.7);
+            }
+            let talk = |id, ago, who, text: &str| smooth_core::chat::Talk { id, at: os::util::now() - ago, who, session: None, lines: vec![line(true, text)] };
+            st.talks = vec![
+                talk(3, 400, smooth_core::config::Helper::Claude, first),
+                talk(2, 9000, smooth_core::config::Helper::Gemini, "Ideas for a rainy weekend with two children"),
+                talk(1, 200_000, smooth_core::config::Helper::Claude, "How do I read a tide table?"),
+            ];
+            (st.chat.id, st.talks_open) = (3, name == "chat-list");
             What::Chat
         }
         "about" => {
@@ -186,6 +203,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "voice" | "voice-fetching" => {
+            st.helper = true;
+            st.voice.there = name == "voice";
+            st.voice.fetching = (name != "voice").then_some(0.42);
+            What::Settings(Page::Chat)
+        }
         "menu-model" => What::Menu(Menu::Model),
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
@@ -208,6 +231,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "listen" => (st.voice.speak, st.voice.level) = (Speak::Listening, 0.6),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }

@@ -1,7 +1,7 @@
 //! Fetching documents, and new versions of the program.
 use std::ffi::c_void;
 use windows::core::*;
-use windows::Win32::Foundation::E_INVALIDARG;
+use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG};
 use windows::Win32::Networking::WinHttp::*;
 
 struct Handle(*mut c_void);
@@ -37,6 +37,29 @@ fn status(code: u32) -> HRESULT {
 
 /// Not more than about `limit` bytes. `so_far` hears how many there are.
 pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    let mut out = vec![];
+    stream(url, |b, _| {
+        out.extend_from_slice(b);
+        so_far(out.len());
+        Ok(out.len() <= limit)
+    })?;
+    Ok(out)
+}
+/// Something large, straight into a file. `so_far` hears how much there is and of how much (0: unknown), and ends it with `false`.
+pub fn save(url: &str, path: &std::path::Path, limit: usize, mut so_far: impl FnMut(usize, usize) -> bool) -> Result<()> {
+    use std::io::Write;
+    let wrong = |e: std::io::Error| Error::new(E_FAIL, e.to_string());
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path).map_err(wrong)?);
+    let mut n = 0;
+    stream(url, |b, of| {
+        f.write_all(b).map_err(wrong)?;
+        n += b.len();
+        Ok(so_far(n, of) && n <= limit)
+    })?;
+    f.flush().map_err(wrong)
+}
+/// Each piece as it comes, and how large the whole is, if the server says so.
+fn stream(url: &str, mut take: impl FnMut(&[u8], usize) -> Result<bool>) -> Result<()> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         let mut u = URL_COMPONENTS { dwStructSize: size_of::<URL_COMPONENTS>() as u32, dwHostNameLength: u32::MAX, dwUrlPathLength: u32::MAX, ..Default::default() };
@@ -60,17 +83,15 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
         if code != 200 {
             return Err(Error::new(status(code), format!("HTTP {code}")));
         }
-        let mut out = vec![];
+        let (mut whole, mut n) = (0u32, 4u32);
+        let _ = WinHttpQueryHeaders(r.0, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut whole as *mut _ as _), &mut n, std::ptr::null_mut());
         let mut b = [0u8; 16384];
         loop {
             let mut n = 0;
             WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
-            if n == 0 || out.len() > limit {
-                break;
+            if n == 0 || !take(&b[..n as usize], whole as usize)? {
+                return Ok(());
             }
-            out.extend_from_slice(&b[..n as usize]);
-            so_far(out.len());
         }
-        Ok(out)
     }
 }

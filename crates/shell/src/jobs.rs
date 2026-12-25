@@ -57,6 +57,13 @@ pub enum Msg {
     Release(crate::update::Answer),
     /// What came of a question in the chat, and which one it was.
     Chat(u64, smooth_core::chat::Event),
+    /// How loud the voice is, what was recorded, and what was understood, each with its turn.
+    Level(u64, f32),
+    Recorded(u64, Result<Vec<f32>, String>),
+    Said(u64, Result<String, String>),
+    /// How much of the recogniser is here, and what came of it in the end.
+    VoiceGet(f32),
+    VoiceDone(Result<(), String>),
     /// The same for something copied.
     Help(u64, smooth_core::chat::Event),
     /// The models Antigravity offers: what to ask for, and what to show.
@@ -99,6 +106,11 @@ impl Link {
     /// Call before reading the messages.
     pub fn awake(&self) {
         self.woken.store(false, SeqCst);
+    }
+    /// For threads that are not ours.
+    pub fn shared(&self) -> impl Fn(Msg) + Send + Sync + use<> {
+        let me = Mutex::new(self.clone());
+        move |m| me.lock().unwrap().send(m)
     }
     pub fn post<T: 'static>(&self, wrap: fn(T) -> Msg) -> Post<T> {
         let me = Mutex::new(self.clone());

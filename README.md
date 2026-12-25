@@ -11,7 +11,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 > far. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 > **This is a fork** of [fursonek/smooth](https://github.com/fursonek/smooth), changed since December 2026. It adds a chat with Claude or
-> Gemini, help from them with copied texts, islands at the edges of the screen and French, and gets its updates from here.
+> Gemini by keyboard or voice, help from them with copied texts and screenshots, islands at the edges of the screen and French, and gets its updates from here.
 
 ## What it does
 
@@ -140,7 +140,11 @@ else talks to the network only once you switch it on:
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
-| Chat, and what you have the assistant do with a copied text | what you ask or that text, to Anthropic or Google, through their own command line tool and your account there |
+| Chat, and what you have the assistant do with a copied text | what you ask, the picture you add, or that text, to Anthropic or Google, through their own command line tool and your account there |
+| Voice in the chat | nothing you say; the recogniser is downloaded once from [GitHub](https://github.com/davekg8/smooth/releases/tag/voice-1) and works on your computer |
+
+Conversations are kept in a file on your computer until you delete them, or not at all if you switch that off. Claude Code and Antigravity
+keep records of their own, which Smooth does not touch.
 
 Login codes are found by looking at notifications on your computer, and stay there. The clipboard list, pictures included, is
 a folder on your computer and nothing else. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the

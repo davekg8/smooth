@@ -376,6 +376,27 @@ impl App {
                 self.ask(q);
             }
             Act::ChatNew => self.new_chat(),
+            Act::Talks => {
+                self.st.talks_open ^= true;
+                self.dirty |= topic::CHAT;
+            }
+            Act::TalkOpen(id) => self.open_talk(id),
+            Act::TalkDelete(id) => self.delete_talk(id),
+            Act::TalksClear => self.clear_talks(),
+            Act::AskAbout(p) => {
+                self.open(What::Chat, Some(at.monitor), None);
+                self.st.chat.attached = Some(p);
+                self.dirty |= topic::CHAT;
+            }
+            Act::Detach => {
+                self.st.chat.attached = None;
+                self.dirty |= topic::CHAT;
+            }
+            Act::Talk if self.st.voice.speak == Speak::Off => self.talk(false),
+            Act::Talk => self.talk_end(),
+            Act::VoiceGet => self.voice_get(),
+            Act::VoiceStop => self.voice_give_up(),
+            Act::VoiceRemove => self.voice_remove(),
             Act::Help(id, t) => self.help(id, t),
             Act::HelpClose => self.stop_help(),
             Act::HelpPaste => {
@@ -532,6 +553,7 @@ impl App {
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
             Field::Chat => {
+                let text = if text.is_empty() && self.st.chat.attached.is_some() { tr("What can be seen in this picture?").to_string() } else { text };
                 if !self.st.chat.busy && self.st.helper && !text.is_empty() {
                     clear(self);
                     self.ask(text);

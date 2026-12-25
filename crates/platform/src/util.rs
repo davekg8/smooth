@@ -281,6 +281,31 @@ pub fn sha256(b: &[u8]) -> String {
     let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut sum) }.is_ok();
     sum.iter().filter(|_| ok).map(|b| format!("{b:02x}")).collect()
 }
+/// The same for a file, however large it is.
+pub fn sha256_file(path: &std::path::Path) -> String {
+    use std::io::Read;
+    use windows::Win32::Security::Cryptography::*;
+    let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
+    let mut sum = [0u8; 32];
+    let mut b = vec![0u8; 1 << 20];
+    let ok = unsafe {
+        let mut h = BCRYPT_HASH_HANDLE::default();
+        if BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut h, None, None, 0).is_err() {
+            return String::new();
+        }
+        let read = loop {
+            match f.read(&mut b) {
+                Ok(0) => break true,
+                Ok(n) if BCryptHashData(h, &b[..n], 0).is_ok() => {}
+                _ => break false,
+            }
+        };
+        let ok = read && BCryptFinishHash(h, &mut sum, 0).is_ok();
+        let _ = BCryptDestroyHash(h);
+        ok
+    };
+    sum.iter().filter(|_| ok).map(|b| format!("{b:02x}")).collect()
+}
 pub fn file_stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }

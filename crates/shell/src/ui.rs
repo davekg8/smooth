@@ -310,6 +310,9 @@ impl<'a, 'p> Ui<'a, 'p> {
         let on = self.st.field == Some(f);
         self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
         let mut a = r.inset(14.0, 0.0);
+        if f == Field::Chat && self.st.voice.there {
+            a.cut_right(36.0);
+        }
         if let Some(gl) = glyph {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
             a.cut_left(8.0);

@@ -21,6 +21,7 @@ mod ui;
 mod uia;
 mod update;
 mod views;
+mod voice;
 mod win;
 
 use smooth_platform::{taskbar, util};
@@ -77,6 +78,12 @@ fn main() {
         }
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
+        smooth_platform::hear::FLAG => {
+            if let Err(e) = smooth_platform::hear::serve(arg(1).as_ref()) {
+                eprintln!("{}", e.message());
+                std::process::exit(1);
+            }
+        }
         "--claude-statusline" => install::claude_line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),

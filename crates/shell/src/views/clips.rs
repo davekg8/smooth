@@ -266,6 +266,11 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     }
     facts.retain(|f| !f.is_empty());
     ui.center(&facts.join(" · "), a.cut_bottom(18.0), 11.5, 400, c.dim);
+    if let (true, Some(p)) = (st.helper, i.face()) {
+        a.cut_bottom(8.0);
+        ui.button(a.cut_bottom(32.0), Some(g::CHAT), &tr("Ask {}").replace("{}", st.cfg.chat.who.name()), Kind::Normal, Act::AskAbout(p.into()));
+        a.cut_bottom(6.0);
+    }
     if st.helper && matches!(&i.kind, StashKind::Text(t) if i.link().is_none() && i.color().is_none() && t.trim().chars().count() > 2) {
         a.cut_bottom(8.0);
         for pair in Chore::ALL.chunks(2).rev() {
@@ -423,8 +428,9 @@ pub fn shot(ui: &mut Ui) {
         (keep.0, keep.1, Act::StashPin(i.id)),
         (g::FOLDER, tr("Show in folder"), Act::Reveal(p.into())),
         (g::EDIT, tr("Draw on it"), Act::Edit(p.into())),
+        (g::CHAT, tr("Ask about it"), Act::AskAbout(p.into())),
     ] {
-        ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
+        ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act).tip = Some(label.into());
     }
     foot.cut_left(8.0);
     foot.cut_right(4.0);
