@@ -634,6 +634,7 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Chat => Some(Field::Chat),
             _ => None,
         }
     }
@@ -756,6 +757,14 @@ impl App {
                 if n > 0 {
                     self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
                     self.dirty |= topic::SEARCH;
+                }
+                return;
+            }
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if self.panel() == Some(&What::Chat) && self.focus.is_none() => {
+                let by = if matches!(k, VK_UP | VK_DOWN) { 60.0 } else { 380.0 };
+                if let Some((n, slot)) = self.front() {
+                    let by = if matches!(k, VK_UP | VK_PRIOR) { -by } else { by };
+                    let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.scroll(cx, &s.what.clone(), by));
                 }
                 return;
             }

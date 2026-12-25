@@ -212,6 +212,8 @@ pub struct App {
     pub taking: Option<crate::clips::Taking>,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
+    /// The process that writes an answer in the chat.
+    pub answering: crate::chat::Running,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -245,6 +247,7 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        st.helper = crate::chat::find(st.cfg.chat.who).is_some();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track)),
@@ -305,6 +308,7 @@ impl App {
             sketch: None,
             taking: None,
             reveal: false,
+            answering: Default::default(),
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
@@ -1015,6 +1019,7 @@ impl App {
                 self.limits();
             }
             Msg::Release(a) => self.newest(a),
+            Msg::Chat(turn, e) => self.answered(turn, e),
             Msg::Fetched(v) => {
                 if st.update.busy() {
                     st.update.stage = Stage::Fetching(v);
@@ -1522,6 +1527,10 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Chat => {
+                self.st.helper = crate::chat::find(self.st.cfg.chat.who).is_some();
+                self.set_field(Some(Field::Chat));
+            }
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -1559,6 +1568,7 @@ impl App {
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
+                self.st.helper = crate::chat::find(self.st.cfg.chat.who).is_some();
             }
             _ => {}
         }
@@ -1926,6 +1936,10 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        if was.chat != now.chat {
+            self.new_chat();
+            self.st.helper = crate::chat::find(now.chat.who).is_some();
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

@@ -1,10 +1,16 @@
+# Every push to main whose version has no release yet becomes one: raise the version in Cargo.toml, write its section in
+# CHANGELOG.md, push. Running copies find it within six hours.
 name: release
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
 
 jobs:
   release:
@@ -14,19 +20,28 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-      - name: The tag, the program and the changelog agree
+      - name: Is this version out already?
+        id: look
         run: |
-          v="${TAG#v}"
-          grep -qx "version = \"$v\"" Cargo.toml
-          awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
+          v="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" > /dev/null 2>&1; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: The changelog knows it
+        if: steps.look.outputs.new == 'yes'
+        run: |
+          awk -v v="${{ steps.look.outputs.version }}" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
-      - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p smooth-shell
+      - if: steps.look.outputs.new == 'yes'
+        run: rustup update stable --no-self-update && rustup default stable
+      - if: steps.look.outputs.new == 'yes'
+        run: cargo test --workspace --locked
+      - if: steps.look.outputs.new == 'yes'
+        run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
-        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
+        if: steps.look.outputs.new == 'yes'
+        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${{ steps.look.outputs.version }}"
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" target/release/smooth.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
+      - if: steps.look.outputs.new == 'yes'
+        run: gh release create "v${{ steps.look.outputs.version }}" target/release/smooth.exe --target "$GITHUB_SHA" --title "Smooth ${{ steps.look.outputs.version }}" --notes-file notes.md

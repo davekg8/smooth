@@ -216,6 +216,16 @@ is shown instead.
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+## Chat
+
+Answers come from the makers' command line tools, `claude -p` and `agy -p`, which are signed in with the user's account. `shell/chat.rs` starts one
+process for each question, in an empty folder, and goes on with the same conversation by its id. `core/chat.rs` reads the lines of JSON they print, and
+turns simple Markdown into blocks. API keys in the environment are withheld from Claude Code, because it would bill them instead of using the account.
+
+Claude gets a single tool, the search on the web; no files, no commands, no servers of the user. Antigravity has no such switch, but refuses whatever
+needs a permission, since nobody is there to give one. The question reaches Claude through its input, and Antigravity as the value of `-p`, with words in
+front of it, so nothing that is typed can become an option.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -279,6 +289,5 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 ## Left out on purpose
 
-- An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
 - Updates that install themselves: a shell should not restart in the middle of something.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them.

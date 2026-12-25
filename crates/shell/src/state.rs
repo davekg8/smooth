@@ -29,6 +29,8 @@ pub enum What {
     Code,
     /// What was copied, to choose from.
     Clips,
+    /// A conversation with Claude or Gemini.
+    Chat,
     /// The screenshot that was just taken.
     Shot,
     /// A new version, and what is new in it.
@@ -79,13 +81,14 @@ pub enum Page {
     Search,
     Alerts,
     Keys,
+    Chat,
     Ai,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Chat, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +116,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The next question in the chat.
+    Chat,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -211,6 +216,14 @@ pub enum Act {
     Set(Change),
     Autostart(bool),
     ClaudeSetup,
+    /// Open the chat and ask this.
+    Ask(String),
+    ChatNew,
+    ChatStop,
+    /// Copy one of the answers.
+    ChatCopy(usize),
+    /// Get the tool that answers, or sign in with it.
+    ChatSetUp,
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -236,6 +249,20 @@ pub struct Hit {
     /// Further things to do: glyph, name, action.
     pub more: Vec<(char, &'static str, Act)>,
     pub score: i32,
+}
+
+/// The conversation in the chat. It lasts until a new one begins or Smooth ends.
+#[derive(Clone, Debug, Default)]
+pub struct Chat {
+    pub lines: Vec<smooth_core::chat::Line>,
+    /// What the helper calls this conversation.
+    pub session: Option<String>,
+    /// The last line is being written.
+    pub busy: bool,
+    /// What went wrong the last time.
+    pub trouble: Option<String>,
+    /// Counts the questions, to tell late answers from awaited ones.
+    pub turn: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -395,6 +422,9 @@ pub struct State {
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
+    pub chat: Chat,
+    /// Whether the tool of the chosen helper is on this computer.
+    pub helper: bool,
 
     // The interface itself.
     pub tab: Tab,
@@ -476,6 +506,8 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            chat: Default::default(),
+            helper: false,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,

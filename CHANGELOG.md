@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.0
+
+### New
+
+- A chat with Claude or Gemini, in the glass of the pill. It answers with your own account through Claude Code or Google Antigravity, so
+  there is no key to enter. *Settings → Chat* chooses who answers, installs what is missing and signs in.
+- Type a question in Start and press Enter: it goes to the chat. A word or two still opens apps, files and the web.
+- Updates now come from this fork, davekg8/smooth.
+
 ## 0.4.1
 
 ### Fixed

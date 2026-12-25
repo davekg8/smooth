@@ -371,6 +371,23 @@ impl App {
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
+            Act::Ask(q) => {
+                self.open(What::Chat, Some(at.monitor), None);
+                self.ask(q);
+            }
+            Act::ChatNew => self.new_chat(),
+            Act::ChatStop => self.stop_chat(),
+            Act::ChatCopy(n) => {
+                if let Some(t) = self.st.chat.lines.get(n).map(|l| l.text.clone()) {
+                    if self.copy(&t) {
+                        self.say(tr("Copied"), "");
+                    }
+                }
+            }
+            Act::ChatSetUp => {
+                self.close(false);
+                crate::chat::set_up(self.st.cfg.chat.who);
+            }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
@@ -502,6 +519,12 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Chat => {
+                if !self.st.chat.busy && self.st.helper && !text.is_empty() {
+                    clear(self);
+                    self.ask(text);
+                }
+            }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };

@@ -40,6 +40,10 @@ choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
+choice!(
+    /// Who answers in the chat, by its own command line tool and the account it is signed in with.
+    Helper { Claude, Gemini }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -49,6 +53,15 @@ choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+
+impl Helper {
+    pub fn name(self) -> &'static str {
+        match self {
+            Helper::Claude => "Claude",
+            Helper::Gemini => "Gemini",
+        }
+    }
+}
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -119,6 +132,13 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub chat: ChatCfg,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatCfg {
+    pub who: Helper,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -374,6 +394,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            chat: section(&t, "chat"),
         };
         c.repair();
         c

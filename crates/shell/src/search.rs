@@ -121,7 +121,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 13] = [
+    let commands: [(&'static str, char, Act); 14] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -132,6 +132,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
         ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
+        ("Chat", g::CHAT, Act::Open(What::Chat)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
         ("Task Manager", g::SPEED, Act::Url("taskmgr.exe".into())),
         ("Weather", g::SUN, Act::Open(What::Weather)),
@@ -160,6 +161,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
+    // A question goes to the assistant first, a word or two to the web.
+    let ask = tr("Ask {}").replace("{}", st.cfg.chat.who.name());
+    v.push(hit(q, &ask, IconRef::Glyph(g::CHAT), tr("Chat"), Act::Ask(q.into()), if st.helper && smooth_core::chat::question(q) { 930 } else { 35 }));
     let e = st.cfg.search.engine;
     v.push(hit(q, &format!("{} {}", tr("Search with"), e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
     sort(&mut v);
@@ -244,6 +248,16 @@ mod tests {
         assert!(all.len() > 300);
         let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t)).collect();
         assert!(missing.is_empty(), "{missing:?}");
+    }
+    #[test]
+    fn questions_go_to_the_assistant() {
+        let mut st = state();
+        let asks = |st: &State, q: &str| matches!(&results(st, q)[0].act, Act::Ask(t) if t == q.trim());
+        // Without its tool the web comes first.
+        assert!(!asks(&st, "how tall is the eiffel tower"));
+        st.helper = true;
+        assert!(asks(&st, "how tall is the eiffel tower") && asks(&st, "pourquoi ?"));
+        assert!(!asks(&st, "notepad") && !asks(&st, "rust-lang.org") && !asks(&st, "timer 10") && !asks(&st, "yt lofi beats to relax"));
     }
     #[test]
     fn the_web_is_always_an_option() {

@@ -1,0 +1,183 @@
+//! The chat: what was said, and the field for the next question.
+use crate::state::*;
+use crate::ui::*;
+use smooth_compose::{Align, TextStyle};
+use smooth_core::chat::{blocks, signed_out, Block};
+use smooth_core::config::{Config, Helper};
+use smooth_core::i18n::tr;
+use smooth_core::{rect, Rect};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+
+const PAD: f32 = 18.0;
+const SIZE: f32 = 13.5;
+const GAP: f32 = 20.0;
+/// Room for the letters around what the user wrote.
+const BUBBLE: f32 = 13.0;
+
+pub fn size(ctx: Ctx) -> (f32, f32) {
+    (600.0f32.min(ctx.w - 24.0), 620.0f32.min(ctx.h - 90.0))
+}
+
+/// Choosing who answers begins a new conversation, since they do not know each other's.
+pub fn choices(st: &State) -> Vec<(String, bool, Act)> {
+    [Helper::Claude, Helper::Gemini].map(|h| (h.name().to_string(), st.cfg.chat.who == h, Act::Set(Rc::new(move |c: &mut Config| c.chat.who = h)))).into()
+}
+
+pub fn draw(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let chat = &st.chat;
+    let who = st.cfg.chat.who.name();
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut top = a.cut_top(36.0);
+    ui.segments(top.cut_left(190.0), &choices(st));
+    for (gl, l, act) in [(g::CLOSE, tr("Close"), Act::Close), (g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Chat))), (g::ADD, tr("New conversation"), Act::ChatNew)] {
+        if gl == g::ADD && chat.lines.is_empty() {
+            continue;
+        }
+        ui.icon_button(top.cut_right(38.0).center(34.0, 34.0), gl, l, act).tip = Some(l.into());
+    }
+    a.cut_top(12.0);
+    if !st.helper {
+        ui.empty(rect(a.x, a.y, a.w, a.h - 60.0), g::CHAT, &tr("{} is not on this PC yet").replace("{}", who), tr("It answers with your own account, without a key"));
+        ui.button(rect(a.cx() - 90.0, a.cy() + 22.0, 180.0, 34.0), None, tr("Set it up"), Kind::Primary, Act::ChatSetUp);
+        return;
+    }
+    let mut foot = a.cut_bottom(46.0);
+    a.cut_bottom(12.0);
+    let b = foot.cut_right(46.0);
+    foot.cut_right(8.0);
+    ui.field(foot, Field::Chat, &tr("Ask {}").replace("{}", who), None, 14.0);
+    let (gl, l, act) = if chat.busy { (g::STOP, tr("Stop"), Act::ChatStop) } else { (g::SEND, tr("Send"), Act::Submit(Field::Chat)) };
+    ui.p.fill(b, 14.0, c.accent);
+    ui.p.icon(gl, b, 16.0, c.on_accent);
+    ui.spot(b, l, 14.0, act);
+    if chat.lines.is_empty() {
+        return ui.empty(a, g::CHAT, tr("What would you like to know?"), tr("You can also type a question in Start"));
+    }
+    let h = places(ui, a.w).1;
+    ui.out.body = Some((a, h));
+    // A new question is always worth seeing; after that whoever reads further up is left there.
+    ui.out.end = Some(chat.busy && chat.lines.last().is_some_and(|l| l.text.is_empty()));
+}
+
+enum Part {
+    Mine(String),
+    Block(Block),
+    Copy(usize),
+    Wait,
+    Trouble(String),
+    SignIn,
+}
+
+/// How tall a wrapped text is. The same ones are asked for again and again while an answer grows.
+fn height(ui: &Ui, s: &str, size: f32, weight: u16, w: f32) -> f32 {
+    thread_local!(static KNOWN: RefCell<HashMap<u64, f32>> = RefCell::default());
+    let mut k = DefaultHasher::new();
+    (s, size.to_bits(), weight, w.to_bits(), &ui.st.cfg.look.font).hash(&mut k);
+    let k = k.finish();
+    if let Some(h) = KNOWN.with_borrow(|m| m.get(&k).copied()) {
+        return h;
+    }
+    let h = ui.p.shared().measure(s, size, weight, Some(w)).1.ceil();
+    KNOWN.with_borrow_mut(|m| {
+        if m.len() > 4000 {
+            m.clear();
+        }
+        m.insert(k, h);
+    });
+    h
+}
+
+/// Everything in the list with its place in a column of this width, and the height of it all.
+fn places(ui: &Ui, w: f32) -> (Vec<(Part, Rect)>, f32) {
+    let chat = &ui.st.chat;
+    let mut out = vec![];
+    let mut y = 4.0;
+    for (n, l) in chat.lines.iter().enumerate() {
+        let last = n + 1 == chat.lines.len();
+        if n > 0 {
+            y += GAP;
+        }
+        if l.mine {
+            let most = w * 0.8 - 2.0 * BUBBLE;
+            let wide = ui.p.shared().measure(&l.text, SIZE, 400, None).0.ceil() + 1.0;
+            let tw = wide.min(most);
+            let h = height(ui, &l.text, SIZE, 400, tw) + 18.0;
+            out.push((Part::Mine(l.text.clone()), rect(w - tw - 2.0 * BUBBLE - 8.0, y, tw + 2.0 * BUBBLE, h)));
+            y += h;
+            continue;
+        }
+        let w = w - 14.0;
+        for (i, b) in blocks(&l.text).into_iter().enumerate() {
+            let (x, h, gap) = match &b {
+                Block::Head(t) => (0.0, height(ui, t, 15.0, 600, w), 16.0),
+                Block::Text(t) => (0.0, height(ui, t, SIZE, 400, w), 10.0),
+                Block::Item(_, t) => (22.0, height(ui, t, SIZE, 400, w - 22.0), 6.0),
+                Block::Code(t) => (0.0, height(ui, t, 12.5, 400, w - 28.0) + 22.0, 10.0),
+            };
+            y += if i > 0 { gap } else { 0.0 };
+            out.push((Part::Block(b), rect(x, y, w - x, h)));
+            y += h;
+        }
+        if last && chat.busy && l.text.trim().is_empty() {
+            out.push((Part::Wait, rect(0.0, y, w, 20.0)));
+            y += 20.0;
+        } else if !(l.text.trim().is_empty() || last && chat.busy) {
+            y += 6.0;
+            out.push((Part::Copy(n), rect(-6.0, y, 28.0, 26.0)));
+            y += 26.0;
+        }
+        if let Some(t) = chat.trouble.as_ref().filter(|_| last) {
+            let t = if t.is_empty() { tr("That did not work").to_string() } else { t.clone() };
+            let h = height(ui, &t, SIZE, 400, w);
+            let ask = signed_out(&t);
+            out.push((Part::Trouble(t), rect(0.0, y, w, h)));
+            y += h;
+            if ask {
+                out.push((Part::SignIn, rect(0.0, y + 12.0, 120.0, 32.0)));
+                y += 44.0;
+            }
+        }
+    }
+    (out, y + 8.0)
+}
+
+pub fn body(ui: &mut Ui) {
+    let c = ui.c;
+    let w = ui.p.area().w;
+    let wrap = |size, weight, color| TextStyle { size, weight, align: Align::Left, color, wrap: true };
+    for (part, r) in places(ui, w).0 {
+        let seen = ui.p.sees(r);
+        // One more unit, so that rounding never costs the last line.
+        let room = |r: Rect| rect(r.x, r.y, r.w, r.h + 1.0);
+        match part {
+            // A place that can be clicked has to be named even out of sight.
+            Part::Copy(n) => {
+                let r = rect(r.x.max(0.0), r.y, r.w, r.h);
+                ui.p.icon(g::COPY, r, 13.0, c.faint);
+                ui.spot(r, tr("Copy the answer"), 9.0, Act::ChatCopy(n));
+            }
+            Part::SignIn => drop(ui.button(r, None, tr("Sign in"), Kind::Primary, Act::ChatSetUp)),
+            _ if !seen => {}
+            Part::Mine(t) => {
+                ui.p.fill(r, 15.0, c.accent);
+                ui.p.text(&t, room(rect(r.x + BUBBLE, r.y + 9.0, r.w - 2.0 * BUBBLE, r.h - 18.0)), wrap(SIZE, 400, c.on_accent));
+            }
+            Part::Block(Block::Head(t)) => ui.p.text(&t, room(r), wrap(15.0, 600, c.text)),
+            Part::Block(Block::Text(t)) => ui.p.text(&t, room(r), wrap(SIZE, 400, c.text)),
+            Part::Block(Block::Item(m, t)) => {
+                ui.text(&m, rect(r.x - 18.0, r.y, 18.0, 18.0), SIZE, 400, c.dim);
+                ui.p.text(&t, room(r), wrap(SIZE, 400, c.text));
+            }
+            Part::Block(Block::Code(t)) => {
+                ui.p.fill(r, 12.0, c.well);
+                ui.p.text(&t, room(rect(r.x + 14.0, r.y + 11.0, r.w - 28.0, r.h - 22.0)), wrap(12.5, 400, c.text));
+            }
+            Part::Wait => ui.text(tr("Thinking…"), r, SIZE, 400, c.dim),
+            Part::Trouble(t) => ui.p.text(&t, room(r), wrap(SIZE, 400, c.bad)),
+        }
+    }
+}

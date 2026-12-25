@@ -133,6 +133,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
+        "chat" | "chat-empty" | "chat-setup" | "chat-wait" | "chat-trouble" => {
+            use smooth_core::chat::Line;
+            let line = |mine, text: &str| Line { mine, text: text.into() };
+            st.helper = name != "chat-setup";
+            st.field = Some(Field::Chat);
+            let first = "What is the difference between a process and a thread?";
+            let answer = "A **process** has memory of its own. **Threads** live inside a process and share its memory.\n\n- Starting a thread is cheaper\n- A crash in one thread takes the whole process with it, which is why browsers use a process for each site\n\nIn Rust, a thread takes one line:\n\n```rust\nstd::thread::spawn(|| println!(\"hi\"));\n```";
+            st.chat.lines = match name {
+                "chat" => vec![line(true, first), line(false, answer)],
+                "chat-wait" => vec![line(true, first), line(false, answer), line(true, "And a task?"), line(false, "")],
+                "chat-trouble" => vec![line(true, first), line(false, "")],
+                _ => vec![],
+            };
+            st.chat.busy = name == "chat-wait";
+            st.chat.trouble = (name == "chat-trouble").then(|| "Not logged in · Please run /login".into());
+            What::Chat
+        }
         "about" => {
             st.update = new_version(true);
             What::Settings(Page::About)
