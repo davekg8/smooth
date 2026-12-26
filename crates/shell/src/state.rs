@@ -34,6 +34,8 @@ pub enum What {
     Chat,
     /// The screenshot that was just taken.
     Shot,
+    /// What the assistant wants to know before it goes on.
+    Confirm,
     /// A new version, and what is new in it.
     Update,
     Switcher,
@@ -237,6 +239,13 @@ pub enum Act {
     VoiceGet,
     VoiceStop,
     VoiceRemove,
+    /// Let the assistant work on the desktop, or no longer.
+    Hands,
+    /// One of the answers to what it asks.
+    HandsAnswer(usize),
+    HandsGet,
+    HandsStop,
+    HandsRemove,
     /// Have the assistant do something with a copied text.
     Help(u64, Chore),
     /// What came of it: put it where the user was writing, copy it, or forget it.
@@ -316,6 +325,29 @@ pub struct Voice {
     pub by_key: bool,
     /// Counts them, to know what is late.
     pub turn: u64,
+}
+
+/// Something the assistant wants to know before it goes on.
+#[derive(Clone, Debug)]
+pub struct Ask {
+    pub text: String,
+    /// The first one means to go ahead.
+    pub options: Vec<String>,
+    /// Who waits for the number of the answer.
+    pub reply: std::sync::mpsc::Sender<usize>,
+}
+/// The assistant working on the desktop.
+#[derive(Clone, Debug, Default)]
+pub struct Hands {
+    /// The tool for it is on this computer.
+    pub there: bool,
+    pub fetching: Option<f32>,
+    pub trouble: Option<String>,
+    /// The next question may be a task. Off whenever Smooth starts.
+    pub on: bool,
+    /// What it is doing, while it works.
+    pub step: Option<String>,
+    pub ask: Option<Ask>,
 }
 
 /// What the assistant makes of something that was copied.
@@ -410,6 +442,8 @@ pub struct Shot {
 pub enum Pill {
     /// Somebody is talking to the assistant.
     Listen,
+    /// It is working on the desktop.
+    Hands,
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
@@ -493,6 +527,7 @@ pub struct State {
     pub talks: Vec<smooth_core::chat::Talk>,
     pub talks_open: bool,
     pub voice: Voice,
+    pub hands: Hands,
     /// Whether the tool of the chosen helper is on this computer.
     pub helper: bool,
     /// The models of Antigravity, once it has told them.
@@ -585,6 +620,7 @@ impl State {
             talks: vec![],
             talks_open: false,
             voice: Default::default(),
+            hands: Default::default(),
             helper: false,
             models: vec![],
             help: None,
@@ -665,6 +701,8 @@ impl State {
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.voice.speak != Speak::Off {
             Pill::Listen
+        } else if self.hands.step.is_some() {
+            Pill::Hands
         } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
@@ -687,6 +725,10 @@ impl State {
         } else {
             Pill::Idle
         }
+    }
+    /// Only Claude Code asks before every step.
+    pub fn acts(&self) -> bool {
+        self.hands.on && self.hands.there && self.cfg.chat.who == smooth_core::config::Helper::Claude
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {

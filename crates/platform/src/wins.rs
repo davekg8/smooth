@@ -160,6 +160,18 @@ impl Lister {
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }
+fn program(h: HWND) -> String {
+    let p = crate::util::process_path(pid(h)).unwrap_or_default();
+    p.rsplit('\\').next().unwrap_or("").to_lowercase()
+}
+/// The file name of the program in front, in small letters.
+pub fn front_program() -> String {
+    program(hwnd(foreground()))
+}
+/// The same for whatever is at a point of the desktop.
+pub fn program_at(x: i32, y: i32) -> String {
+    unsafe { program(WindowFromPoint(POINT { x, y })) }
+}
 /// The window itself, or the main one if it is a dialog of it.
 pub fn root_owner(h: isize) -> isize {
     unsafe { id(GetAncestor(hwnd(h), GA_ROOTOWNER)) }

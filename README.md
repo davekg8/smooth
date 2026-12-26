@@ -141,6 +141,7 @@ else talks to the network only once you switch it on:
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
 | Chat, and what you have the assistant do with a copied text | what you ask, the picture you add, or that text, to Anthropic or Google, through their own command line tool and your account there |
+| Claude working on your PC, if you switch it on | what you ask, and pictures and texts of your whole screen while it works, to Anthropic through Claude Code; the tool is downloaded once from GitHub and PyPI |
 | Voice in the chat | nothing you say; the recogniser is downloaded once from [GitHub](https://github.com/davekg8/smooth/releases/tag/voice-1) and works on your computer |
 
 Conversations are kept in a file on your computer until you delete them, or not at all if you switch that off. Claude Code and Antigravity

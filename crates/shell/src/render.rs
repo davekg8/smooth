@@ -152,7 +152,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
-        "chat" | "chat-list" | "chat-picture" | "chat-listen" | "chat-empty" | "chat-setup" | "chat-wait" | "chat-trouble" => {
+        "chat" | "chat-act" | "chat-list" | "chat-picture" | "chat-listen" | "chat-empty" | "chat-setup" | "chat-wait" | "chat-trouble" => {
             use smooth_core::chat::Line;
             let line = |mine, text: &str| Line { mine, text: text.into(), picture: None };
             st.helper = name != "chat-setup";
@@ -173,6 +173,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.chat.lines = vec![Line { picture: Some(sight.clone()), ..line(true, "Where is this?") }, line(false, "It looks like a lake in the mountains, early in the morning.")];
                 st.chat.attached = Some(sight);
             }
+            st.hands.there = true;
+            st.hands.on = matches!(name, "chat-listen" | "chat-act");
             st.voice.there = matches!(name, "chat-picture" | "chat-listen");
             if name == "chat-listen" {
                 (st.voice.speak, st.voice.level) = (Speak::Listening, 0.7);
@@ -203,6 +205,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "confirm" | "confirm-many" => {
+            let options: &[&str] = if name == "confirm" { &["Envoyer", "Ne pas envoyer"] } else { &["Le compte personnel", "Le compte de l'église", "Aucun des deux"] };
+            let text = if name == "confirm" { "J'envoie ce mail à Ada Martin : « Bonjour Ada, je confirme notre rendez-vous de lundi à 10 h. » ?" } else { "Quel compte faut-il utiliser ?" };
+            st.hands.ask = Some(Ask { text: text.into(), options: options.iter().map(|o| o.to_string()).collect(), reply: std::sync::mpsc::channel().0 });
+            What::Confirm
+        }
         "voice" | "voice-fetching" => {
             st.helper = true;
             st.voice.there = name == "voice";
@@ -231,6 +239,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "hands" => st.hands.step = Some(smooth_core::i18n::tr("Opening {}").replace("{}", "Spotify")),
                     "listen" => (st.voice.speak, st.voice.level) = (Speak::Listening, 0.6),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}

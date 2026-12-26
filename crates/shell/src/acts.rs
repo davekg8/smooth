@@ -396,6 +396,11 @@ impl App {
             Act::Talk => self.talk_end(),
             Act::VoiceGet => self.voice_get(),
             Act::VoiceStop => self.voice_give_up(),
+            Act::Hands => self.hands_toggle(),
+            Act::HandsAnswer(n) => self.hands_answer(n),
+            Act::HandsGet => self.hands_get(),
+            Act::HandsStop => self.hands_give_up(),
+            Act::HandsRemove => self.hands_remove(),
             Act::VoiceRemove => self.voice_remove(),
             Act::Help(id, t) => self.help(id, t),
             Act::HelpClose => self.stop_help(),
@@ -409,6 +414,7 @@ impl App {
                     self.copy_kind(StashKind::Text(t));
                 }
             }
+            Act::ChatStop if self.st.hands.step.is_some() => self.hands_stop(),
             Act::ChatStop => self.stop_chat(),
             Act::ChatCopy(n) => {
                 if let Some(t) = self.st.chat.lines.get(n).map(|l| l.text.clone()) {

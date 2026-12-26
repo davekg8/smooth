@@ -66,6 +66,8 @@ thread_local! {
     static TEXT_CURSOR: Cell<bool> = const { Cell::new(false) };
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
+    /// When a program last pretended to click or type here.
+    static PLAYED: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
 }
@@ -90,6 +92,10 @@ pub fn push(e: Ev) {
             let _ = PostThreadMessageW(GetCurrentThreadId(), WM_NULL, WPARAM(0), LPARAM(0));
         }
     }
+}
+/// Whether what is being answered may come from a program that plays mouse or keyboard, and not from the user.
+pub fn played() -> bool {
+    PLAYED.get().is_some_and(|t| t.elapsed().as_millis() < 500)
 }
 pub fn next() -> Option<Ev> {
     let e = QUEUE.with_borrow_mut(|q| q.pop_front());
@@ -118,6 +124,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         let me = id(h);
         let (x, y) = ((l.0 & 0xffff) as i16 as i32, (l.0 >> 16 & 0xffff) as i16 as i32);
         let [shell, explorer, call] = IDS.get();
+        // Only now can Windows tell; the program reads the event later.
+        if matches!(m, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP | WM_KEYDOWN | WM_SYSKEYDOWN) && smooth_platform::util::injected() {
+            PLAYED.set(Some(std::time::Instant::now()));
+        }
         match m {
             WM_MOUSEMOVE => {
                 if WATCHED.replace(me) != me {
@@ -357,5 +367,39 @@ pub fn call(c: Call) -> Option<u32> {
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
         PostMessageW(Some(h), call_message(), WPARAM(c as usize), LPARAM(0)).ok().map(|_| pid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Needs a desktop where nobody touches the mouse; run by `.github/workflows/hands.yml`.
+    #[test]
+    #[ignore = "clicks on the desktop"]
+    fn a_click_by_a_program_is_told_apart() {
+        register().unwrap();
+        let (_, input) = pair(100, 100, 200, 200).unwrap();
+        region(input, &[(0, 0, 200, 200, 0)]);
+        visible(input, true);
+        raise(input);
+        let click = |f| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: f, ..Default::default() } } };
+        unsafe {
+            SetCursorPos(200, 200).unwrap();
+            SendInput(&[click(MOUSEEVENTF_LEFTDOWN), click(MOUSEEVENTF_LEFTUP)], size_of::<INPUT>() as i32);
+        }
+        let since = std::time::Instant::now();
+        let mut clicked = false;
+        while !clicked && since.elapsed().as_secs() < 5 {
+            let mut m = MSG::default();
+            while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
+                unsafe { DispatchMessageW(&m) };
+            }
+            while let Some(e) = next() {
+                clicked |= matches!(e, Ev::Release(_, Button::Left, ..));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(clicked, "the click never came");
+        assert!(played());
     }
 }

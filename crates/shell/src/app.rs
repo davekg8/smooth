@@ -253,6 +253,7 @@ impl App {
         st.talks = store::load(&file("chats.json"));
         crate::chat::sweep(&st.talks);
         st.voice.there = crate::voice::there();
+        st.hands.there = crate::hands::there();
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -1041,6 +1042,13 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Msg::VoiceDone(r) => self.voice_done(r),
+            Msg::HandsGet(v) => {
+                st.hands.fetching = st.hands.fetching.map(|_| v);
+                self.dirty |= topic::VIEW;
+            }
+            Msg::HandsDone(r) => self.hands_done(r),
+            Msg::HandsStep(turn, s) => self.hands_step(turn, s),
+            Msg::HandsAsk(turn, a) => self.hands_ask(turn, a),
             Msg::Models(v) => {
                 st.models = v;
                 self.dirty |= topic::VIEW;
@@ -1241,6 +1249,10 @@ impl App {
         }
         self.reserve();
     }
+    /// Whether anything needs the hook for the keys.
+    pub fn keys_wanted(&self) -> bool {
+        !self.game && ([&keys::WIN, &keys::ALT_TAB, &keys::VOLUME, &keys::CLIPS].iter().any(|k| k.load(Relaxed)) || keys::TALK.load(Relaxed) != 0)
+    }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
@@ -1425,7 +1437,7 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.voice.speak != Speak::Off || st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        st.voice.speak != Speak::Off || st.hands.step.is_some() || st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {

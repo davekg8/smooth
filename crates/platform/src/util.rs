@@ -389,6 +389,13 @@ pub fn give_back() {
     }
 }
 
+/// Whether the message being handled comes from a program that plays mouse or keyboard, and not from the user.
+pub fn injected() -> bool {
+    use windows::Win32::UI::Input::{GetCurrentInputMessageSource, IMO_INJECTED, INPUT_MESSAGE_SOURCE};
+    let mut s = INPUT_MESSAGE_SOURCE::default();
+    unsafe { GetCurrentInputMessageSource(&mut s) }.is_ok() && s.originId == IMO_INJECTED
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

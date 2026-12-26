@@ -121,6 +121,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
             Pill::Listen => (tr("Listening…").into(), Act::Talk),
+            Pill::Hands if st.hands.ask.is_some() => (tr("Waiting for your answer").into(), Act::Open(What::Confirm)),
+            Pill::Hands => (format!("{}: {}", tr("Stop"), st.hands.step.as_deref().unwrap_or("")), Act::ChatStop),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
@@ -522,6 +524,22 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(9.0);
             f.text(if on { tr("Listening…") } else { tr("Writing it down…") }, 13.5, 600, c.text);
+            f.gap(20.0);
+        }
+        Pill::Hands => {
+            f.gap(12.0);
+            f.add(28.0, |ui, r| {
+                ui.p.circle(r.cx(), r.cy(), 11.0, c.accent.alpha(0.3));
+                ui.p.icon(g::HAND, r, 14.0, c.accent);
+            });
+            f.gap(9.0);
+            if st.hands.ask.is_some() {
+                f.text(tr("Waiting for your answer"), 13.5, 600, c.text);
+            } else {
+                f.text(st.hands.step.as_deref().unwrap_or(""), 13.5, 600, c.text);
+                f.gap(10.0);
+                f.text(tr("Esc to stop"), 12.0, 400, c.dim);
+            }
             f.gap(20.0);
         }
         Pill::Idle => {

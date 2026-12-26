@@ -5,6 +5,7 @@ mod chat;
 mod clips;
 mod drop;
 mod guard;
+mod hands;
 mod icons;
 mod input;
 mod install;
@@ -81,6 +82,12 @@ fn main() {
         smooth_platform::hear::FLAG => {
             if let Err(e) = smooth_platform::hear::serve(arg(1).as_ref()) {
                 eprintln!("{}", e.message());
+                std::process::exit(1);
+            }
+        }
+        "--hands" => {
+            if let Err(e) = hands::check(arg(1).as_ref()) {
+                eprintln!("{e}");
                 std::process::exit(1);
             }
         }

@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.9.0
+
+### New
+
+- Claude can work on your PC: open programs, click, type, scroll and arrange windows. Download it under *Settings → Chat → Work on this PC*, then press
+  *Work on this PC* above the field in the chat and say what to do. It is off again each time Smooth starts.
+- The pill shows what Claude is doing. Escape stops it at once.
+- Claude asks before it sends, deletes, buys or installs something. Smooth asks by itself before Enter in a messenger, Ctrl+Enter, and Delete in a folder.
+- Terminals, the Run dialog, the registry editor and direct access to files are blocked. This stops the plain ways, not every way, so stay nearby.
+- While it works, pictures of your whole screen go to Anthropic, and it uses much more of your limits than the chat does.
+
 ## 0.8.0
 
 ### New

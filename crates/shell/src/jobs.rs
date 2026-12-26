@@ -64,6 +64,11 @@ pub enum Msg {
     /// How much of the recogniser is here, and what came of it in the end.
     VoiceGet(f32),
     VoiceDone(Result<(), String>),
+    /// The hands of the assistant: how much of them is here, what came of it, what they do, and what it wants to know.
+    HandsGet(f32),
+    HandsDone(Result<(), String>),
+    HandsStep(u64, String),
+    HandsAsk(u64, crate::state::Ask),
     /// The same for something copied.
     Help(u64, smooth_core::chat::Event),
     /// The models Antigravity offers: what to ask for, and what to show.

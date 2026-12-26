@@ -33,6 +33,8 @@ pub enum Key {
     Talk,
     TalkEnd,
     TalkOff,
+    /// Escape, while the assistant works on the desktop.
+    Stop,
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
@@ -46,6 +48,8 @@ pub fn talking() -> bool {
     let k = TALK.load(Relaxed);
     k != 0 && unsafe { GetAsyncKeyState(k as i32) } < 0
 }
+/// Set while the assistant works on the desktop: Escape by the user, not one of its own, ends that.
+pub static STOP: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -94,6 +98,7 @@ struct On {
     clips: bool,
     switching: bool,
     talk: u16,
+    stop: bool,
 }
 
 /// The modifiers as Windows sees them.
@@ -195,6 +200,9 @@ impl Machine {
             }
             _ => {}
         }
+        if on.stop && v == VK_ESCAPE && !self.win && !self.alt {
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Stop) };
+        }
         if on.volume && !self.win {
             let k = match v {
                 VK_VOLUME_UP => Some(Key::VolumeUp),
@@ -279,6 +287,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     clips: CLIPS.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     talk: TALK.load(Relaxed),
+                    stop: STOP.load(Relaxed) && !k.flags.contains(LLKHF_INJECTED),
                 };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
@@ -357,7 +366,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false, talk: 0xA3 };
+    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false, talk: 0xA3, stop: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
@@ -377,6 +386,14 @@ mod tests {
         for keys in [&[(LWIN, true), (0x45, true), (0x45, false), (LWIN, false)][..], &[(LWIN, true), (VK_LSHIFT.0, true), (0x53, true), (0x53, false), (VK_LSHIFT.0, false), (LWIN, false)]] {
             assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| *v == Verdict::default()));
         }
+    }
+    #[test]
+    fn escape_stops_the_assistant() {
+        let esc = [(VK_ESCAPE.0, true), (VK_ESCAPE.0, true), (VK_ESCAPE.0, false)];
+        let v = run(&mut Machine::default(), &On { stop: true, ..ALL }, &esc);
+        assert_eq!((v[0].key, v[1].key), (Some(Key::Stop), None));
+        assert!(v.iter().all(|v| v.swallow));
+        assert!(run(&mut Machine::default(), &ALL, &esc).iter().all(|v| *v == Verdict::default()));
     }
     #[test]
     fn numbered_apps() {
@@ -441,7 +458,7 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false, talk: 0 };
+        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false, talk: 0, stop: false };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }

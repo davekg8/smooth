@@ -247,6 +247,24 @@ that starts when somebody begins to talk and ends ten minutes after the last tim
 its settings belongs to one version of it. That is why `.github/workflows/voice.yml` puts that version and the model in a release of this repository,
 `voice-1`, and why every file has to have the sum written in `hear.rs` before it is used. A new version of either means new sums and `voice-2`.
 
+## Hands
+
+With *Work on this PC* switched on, a question goes to Claude Code with one server of tools more, Windows-MCP, and with
+`--permission-prompt-tool stdio`. Claude Code then asks on its output before every single step, and waits for a line on its input. `core/hands.rs`
+decides, without Windows and with tests: go, ask the user, or no. Claude's own questions to the user come the same way. `shell/hands.rs`
+shows them and does the rest.
+
+Windows-MCP starts with twelve of its tools; commands, files, the registry and processes are not among them, and its telemetry is off. Its own guard over the
+desktop is off too, since it would keep Escape from us. Our hook takes Escape while the work goes on, but only from the user, not from the assistant.
+In the same way an answer in the panel counts only if it was not clicked by a program.
+
+What cannot be promised: whoever clicks and types can reach nearly everything. The rules know the programs in `CONSOLES` and `MESSENGERS`, not every
+one, and in a browser they cannot tell a button that sends from one that does not. There it is up to Claude to ask. Text on the screen may try to give it orders; it is told
+that only the user does.
+
+`uv` puts Python and the packages into `hands`. Its own sum is in `shell/hands.rs`, those of the packages in `shell/hands.lock`, and `ready` is written last with
+the lock in it, so a new lock means a new download. `.github/workflows/hands.yml` does the whole thing on a real desktop, with a script in the place of Claude.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -291,6 +309,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `stash` | the pictures that were copied |
 | `chats.json`, `chat` | conversations, and the pictures that were asked about |
 | `voice` | the speech recogniser, if it was downloaded |
+| `hands` | Python and Windows-MCP, if they were downloaded |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |

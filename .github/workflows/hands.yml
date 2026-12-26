@@ -1,0 +1,41 @@
+# The assistant working on a desktop: the real Claude Code and the real Windows-MCP, and a script in the place of Claude.
+name: hands
+on:
+  push:
+    paths: [.github/workflows/hands.yml, .github/hands.py, crates/core/src/hands.rs, crates/shell/src/hands.rs, crates/shell/src/win.rs, crates/shell/src/hands.lock]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hands:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable && cargo test --locked -p smooth-shell --no-run && cargo build --locked -p smooth-shell
+      - name: Fetch the hands the way Smooth does
+        run: |
+          time target/debug/smooth.exe --hands "$LOCALAPPDATA\\Smooth\\hands"
+          du -sm "$LOCALAPPDATA/Smooth/hands"
+          ls "$LOCALAPPDATA/Smooth/hands"
+      - name: A click by a program is no answer
+        run: cargo test --locked -p smooth-shell a_click_by_a_program -- --ignored
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Work
+        env:
+          # Whoever answers is the script; nothing here is an account.
+          ANTHROPIC_BASE_URL: http://127.0.0.1:8099
+          CLAUDE_CODE_OAUTH_TOKEN: nobody
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+        run: |
+          python .github/hands.py > claude.log 2>&1 &
+          sleep 3
+          cargo test --locked -p smooth-shell hands_work_for_real -- --ignored --nocapture && ok=yes || ok=no
+          cat claude.log
+          curl -s http://127.0.0.1:8099/verdict; echo
+          test "$ok" = yes && curl -sf http://127.0.0.1:8099/verdict > /dev/null

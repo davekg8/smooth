@@ -367,7 +367,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr(
                 "The answers come from Claude Code or from Google Antigravity, with the account you are signed in to there and within its limits. Smooth needs no key and never sees your password.",
             ));
-            l.note(tr("Claude can search the web, but cannot open your files or run anything. What you ask goes to the maker of the assistant."));
+            l.note(tr("Claude can search the web, but cannot open your files or run anything unless you let it work on this PC. What you ask goes to the maker of the assistant."));
             l.section(tr("Voice"));
             let v = &st.voice;
             match v.fetching {
@@ -384,6 +384,17 @@ fn rows(l: &mut List, p: Page) {
                 None => l.button(tr("Speak to the assistant"), v.trouble.as_deref().unwrap_or(tr("Downloads about 500 MB, once")), tr("Download"), Act::VoiceGet),
             }
             l.note(tr("Your voice is understood on this PC and goes nowhere; only the words are sent, when you ask. Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), run by sherpa-onnx (Apache 2.0)."));
+            if who == Helper::Claude {
+                l.section(tr("Work on this PC"));
+                let h = &st.hands;
+                match h.fetching {
+                    Some(p) => l.button(tr("Let Claude work on this PC"), &format!("{} {:.0}%", tr("On its way:"), p * 100.0), tr("Cancel"), Act::HandsStop),
+                    None if h.there => l.button(tr("Let Claude work on this PC"), tr("Switch it on in the chat, above the field"), tr("Remove"), Act::HandsRemove),
+                    None => l.button(tr("Let Claude work on this PC"), h.trouble.as_deref().unwrap_or(tr("Opens programs, clicks and types for you. Takes 300 MB")), tr("Download"), Act::HandsGet),
+                }
+                l.note(tr("While it works, Claude gets pictures of your whole screen, so close what they should not see. It uses much more of your limits than the chat. Escape stops it at once."));
+                l.note(tr("It asks before it sends, deletes, buys or installs, but it is Claude who has to notice, so keep an eye on it. Terminals, the registry and its own access to files are blocked. Windows-MCP by CursorTouch (MIT)."));
+            }
             l.section(tr("Conversations"));
             l.toggle(tr("Remember conversations"), tr("On this PC, the last hundred"), cfg.chat.keep, |c| c.chat.keep ^= true);
             if !st.talks.is_empty() {

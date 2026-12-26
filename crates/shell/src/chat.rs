@@ -2,11 +2,13 @@
 //! account the user has there. Smooth starts them, hands over the question, and reads what they print; it never
 //! sees a password, a token or a key.
 use crate::app::{App, Tick};
+use crate::hands::Hands;
 use crate::jobs::{Link, Msg};
 use crate::state::{Field, Help, What};
 use crate::views::topic;
-use smooth_core::chat::{forget, lost, read, remember, so_far, with_picture, Chore, Event, Line, Talk, LONGEST};
+use smooth_core::chat::{forget, lost, message, read, remember, so_far, with_picture, Chore, Event, Line, Talk, LONGEST};
 use smooth_core::config::Helper;
+use smooth_core::hands;
 use smooth_core::i18n::tr;
 use smooth_core::stash::StashKind;
 use smooth_platform::image;
@@ -70,11 +72,13 @@ struct Question {
     picture: Option<PathBuf>,
     /// Something that stands alone, with an order of its own: nothing of it is kept, and nothing looked up.
     order: Option<String>,
+    /// It may work on the desktop, with the hands this file tells of.
+    hands: Option<PathBuf>,
 }
 
 fn command(q: &Question, exe: &PathBuf) -> Command {
     let mut c = Command::new(exe);
-    let manner = q.order.as_deref().unwrap_or(MANNER);
+    let manner = q.order.as_deref().unwrap_or(if q.hands.is_some() { hands::MANNER } else { MANNER });
     let model = Some(q.model.as_str()).filter(|m| !m.is_empty() && !m.starts_with('-'));
     match q.who {
         Helper::Claude => {
@@ -82,6 +86,7 @@ fn command(q: &Question, exe: &PathBuf) -> Command {
             c.args(["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
             c.args(["--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands"]);
             match q.order {
+                _ if q.hands.is_some() => c.args(["--tools", "AskUserQuestion,WebSearch", "--allowedTools", "WebSearch"]),
                 Some(_) => c.args(["--tools", "", "--no-session-persistence"]),
                 None => c.args(["--tools", "WebSearch", "--allowedTools", "WebSearch"]),
             };
@@ -92,7 +97,13 @@ fn command(q: &Question, exe: &PathBuf) -> Command {
             if let Some(m) = model {
                 c.args(["--model", m]);
             }
-            if q.picture.is_some() {
+            if let Some(h) = &q.hands {
+                // It asks us, on its output, before it uses any of them; we answer on its input.
+                c.arg("--mcp-config").arg(h).args(["--permission-prompt-tool", "stdio"]);
+                // The first start after Windows has started can take a while.
+                c.env("MCP_TIMEOUT", "120000");
+            }
+            if q.picture.is_some() || q.hands.is_some() {
                 c.args(["--input-format", "stream-json"]);
             }
             // With a key it would bill that instead of using the account.
@@ -146,10 +157,17 @@ fn models(link: &Link) {
 }
 
 /// Ask, and send back what is said, marked with `turn`.
-fn ask(link: &Link, running: &Running, q: Question, turn: u64, wrap: fn(u64, Event) -> Msg) {
+fn ask(link: &Link, running: &Running, mut q: Question, turn: u64, wrap: fn(u64, Event) -> Msg) {
     let (link, running) = (link.clone(), running.clone());
     thread("chat", move || {
         let send = |e| link.send(wrap(turn, e));
+        if q.hands.is_some() {
+            match crate::hands::plan() {
+                Ok(p) => q.hands = Some(p),
+                Err(e) => return send(Event::Failed(e.to_string())),
+            }
+        }
+        let mut hands = Hands { link: link.clone(), turn, steps: 0, agreed: false };
         let again = Cell::new(false);
         let said = Cell::new(false);
         let tell = |e: Event| match e {
@@ -160,14 +178,14 @@ fn ask(link: &Link, running: &Running, q: Question, turn: u64, wrap: fn(u64, Eve
                 send(e)
             }
         };
-        let r = answer(&tell, &running, &q);
-        let r = if again.get() { answer(&send, &running, &Question { session: None, ..q.clone() }) } else { r };
+        let r = answer(&tell, &running, &q, &mut hands);
+        let r = if again.get() { answer(&send, &running, &Question { session: None, ..q.clone() }, &mut hands) } else { r };
         if let Err(e) = r {
             send(Event::Failed(e.to_string()));
         }
     });
 }
-fn answer(tell: &dyn Fn(Event), running: &Running, q: &Question) -> std::io::Result<()> {
+fn answer(tell: &dyn Fn(Event), running: &Running, q: &Question, hands: &mut Hands) -> std::io::Result<()> {
     let who = q.who;
     let exe = find(who).ok_or(std::io::ErrorKind::NotFound)?;
     // An empty folder of its own, so there is nothing around it to read.
@@ -177,12 +195,18 @@ fn answer(tell: &dyn Fn(Event), running: &Running, q: &Question) -> std::io::Res
     c.current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW.0);
     let mut p = c.spawn()?;
     *running.lock().unwrap() = Some(p.id());
-    if let (Some(mut i), Helper::Claude) = (p.stdin.take(), who) {
+    let mut to = p.stdin.take().filter(|_| who == Helper::Claude);
+    if let Some(i) = &mut to {
         let text = if q.order.is_some() { q.text.clone() } else { told(q) };
         let _ = match &q.picture {
             Some(p) => i.write_all(with_picture(&text, &std::fs::read(p)?).as_bytes()),
+            None if q.hands.is_some() => i.write_all(message(&text).as_bytes()),
             None => i.write_all(text.as_bytes()),
         };
+    }
+    if q.hands.is_none() {
+        // That was all.
+        to = None;
     }
     // Read next to the answer, or a tool that complains a lot would wait for ever.
     let err = p.stderr.take().map(|mut e| {
@@ -210,7 +234,17 @@ fn answer(tell: &dyn Fn(Event), running: &Running, q: &Question) -> std::io::Res
                 if !kept.is_empty() {
                     tell(Event::More(std::mem::take(&mut kept)));
                 }
-                over |= matches!(e, Event::Done(_) | Event::Failed(_));
+                if let Event::May(w) = &e {
+                    let answer = hands.decide(w);
+                    if let Some(i) = &mut to {
+                        let _ = i.write_all(answer.as_bytes()).and_then(|_| i.flush());
+                    }
+                    continue;
+                }
+                if matches!(e, Event::Done(_) | Event::Failed(_)) {
+                    over = true;
+                    to = None;
+                }
                 tell(e);
             }
             raw.clear();
@@ -268,6 +302,7 @@ impl App {
             Some(Err(e)) => return self.say(tr("This file cannot be read"), &e.message()),
             p => p.and_then(|p| p.ok()),
         };
+        let acts = self.st.acts();
         let c = &mut self.st.chat;
         if c.id == 0 {
             // Never the same twice, whatever the clock does.
@@ -280,8 +315,12 @@ impl App {
         c.lines.push(Line { mine: true, text: text.clone(), picture: picture.as_ref().map(|p| p.to_string_lossy().into_owned()) });
         c.lines.push(Line::default());
         let cfg = &self.st.cfg.chat;
-        let q = Question { who: cfg.who, model: cfg.model().into(), text, session: c.session.clone(), before, picture, order: None };
-        ask(&self.link, &self.answering, q, c.turn, Msg::Chat);
+        let q = Question { who: cfg.who, model: cfg.model().into(), text, session: c.session.clone(), before, picture, order: None, hands: acts.then(PathBuf::new) };
+        let turn = c.turn;
+        if acts {
+            self.hands_begin();
+        }
+        ask(&self.link, &self.answering, q, turn, Msg::Chat);
         self.keep_talk();
         self.dirty |= topic::CHAT;
     }
@@ -296,7 +335,7 @@ impl App {
             Event::Session(s) => c.session = Some(s),
             Event::More(t) => l.text.push_str(&t),
             Event::Part if !l.text.is_empty() => l.text += "\n\n",
-            Event::Part => {}
+            Event::Part | Event::May(_) => {}
             Event::Done(whole) => {
                 if l.text.trim().is_empty() {
                     l.text = whole;
@@ -315,6 +354,11 @@ impl App {
         self.dirty |= topic::CHAT;
         if !self.st.chat.busy {
             self.keep_talk();
+            // The chat made room for the work; now there is something to read.
+            if self.hands_end() && self.panel().is_none() {
+                let here = self.here();
+                self.open(What::Chat, Some(here), None);
+            }
         }
     }
 
@@ -382,7 +426,7 @@ impl App {
         if !long {
             let cfg = &self.st.cfg.chat;
             let model = Some(cfg.texts()).filter(|m| !m.is_empty()).unwrap_or(cfg.model()).into();
-            let q = Question { who: cfg.who, model, text, session: None, before: vec![], picture: None, order: Some(task.order()) };
+            let q = Question { who: cfg.who, model, text, session: None, before: vec![], picture: None, order: Some(task.order()), hands: None };
             ask(&self.link, &self.helping, q, self.st.helps, Msg::Help);
         }
         self.dirty |= topic::LISTS;
@@ -401,7 +445,7 @@ impl App {
                 crate::uia::announce(self, &said);
             }
             Event::Failed(why) => (h.busy, h.trouble) = (false, Some(why)),
-            Event::Session(_) | Event::Part => {}
+            Event::Session(_) | Event::Part | Event::May(_) => {}
         }
         self.dirty |= topic::LISTS;
     }
@@ -418,6 +462,7 @@ impl App {
     pub fn stop_chat(&mut self) {
         stop(&self.answering);
         self.st.chat.busy = false;
+        self.hands_end();
         self.dirty |= topic::CHAT;
     }
     pub fn new_chat(&mut self) {
@@ -434,7 +479,7 @@ mod tests {
         command(q, &PathBuf::from("x.exe")).get_args().map(|a| a.to_string_lossy().into_owned()).collect()
     }
     fn question(who: Helper, text: &str) -> Question {
-        Question { who, model: String::new(), text: text.into(), session: None, before: vec![], picture: None, order: None }
+        Question { who, model: String::new(), text: text.into(), session: None, before: vec![], picture: None, order: None, hands: None }
     }
     #[test]
     fn what_is_asked_never_becomes_an_option() {
@@ -473,6 +518,43 @@ mod tests {
         assert!(args(&q).pop().unwrap().contains("My name is Ada"));
         let q = Question { session: Some("c".into()), ..q };
         assert!(!args(&q).pop().unwrap().contains("My name is Ada"));
+    }
+    #[test]
+    fn hands_come_with_questions_and_only_with_them() {
+        let q = Question { hands: Some("plan.json".into()), ..question(Helper::Claude, "Open my mail") };
+        let a = args(&q);
+        let has = |x: &str, y: &str| a.windows(2).any(|w| w[0] == x && w[1] == y);
+        assert!(has("--mcp-config", "plan.json") && has("--permission-prompt-tool", "stdio") && has("--input-format", "stream-json"));
+        // Nothing of the desktop is allowed beforehand.
+        assert!(has("--tools", "AskUserQuestion,WebSearch") && has("--allowedTools", "WebSearch"));
+        let a = args(&question(Helper::Claude, ""));
+        assert!(!a.iter().any(|a| a == "--mcp-config" || a == "--permission-prompt-tool"));
+    }
+    /// Needs Claude Code, the hands, a desktop, and somebody who plays Claude: see `.github/workflows/hands.yml`.
+    #[test]
+    #[ignore = "works on the desktop"]
+    fn hands_work_for_real() {
+        let (link, rx) = Link::new(0);
+        smooth_platform::keys::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+        let q = Question { hands: Some(PathBuf::new()), ..question(Helper::Claude, "Write a note") };
+        ask(&link, &Running::default(), q, 1, Msg::Chat);
+        let (mut steps, mut asked, mut said) = (vec![], vec![], String::new());
+        loop {
+            match rx.recv_timeout(Duration::from_secs(300)).expect("it went quiet") {
+                Msg::HandsStep(1, s) => steps.push(s),
+                Msg::HandsAsk(1, a) => {
+                    asked.push(a.text.clone());
+                    a.reply.send(0).unwrap();
+                }
+                Msg::Chat(1, Event::More(t)) => said += &t,
+                Msg::Chat(1, Event::Done(_)) => break,
+                Msg::Chat(1, Event::Failed(why)) => panic!("{why}; {steps:?}"),
+                _ => {}
+            }
+        }
+        println!("{steps:#?} {asked:?} {said}");
+        assert_eq!(asked, ["Close it without saving?"]);
+        assert!(steps.iter().any(|s| s.contains("Notepad")) && said.contains("All done"));
     }
     #[test]
     fn copied_texts_get_no_tools_and_leave_no_trace() {

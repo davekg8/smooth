@@ -76,6 +76,23 @@ pub fn draw(ui: &mut Ui) {
         ui.icon_button(r.cut_right(36.0).center(32.0, 32.0), g::CLOSE, tr("Leave it out"), Act::Detach);
         ui.text(tr("Ask about this picture"), r, 13.0, 600, c.text);
     }
+    if st.cfg.chat.who == Helper::Claude {
+        let on = st.acts();
+        let l = tr("Work on this PC");
+        let mut r = a.cut_bottom(30.0);
+        a.cut_bottom(10.0);
+        let w = ui.p.measure(l, 12.5, 600) + 50.0;
+        let q = r.cut_left(w);
+        ui.p.fill(q, 12.0, if on { c.accent } else { c.well });
+        let ink = if on { c.on_accent } else { c.dim };
+        ui.p.icon(g::HAND, rect(q.x + 9.0, q.y, 22.0, q.h), 13.0, ink);
+        ui.text(l, rect(q.x + 35.0, q.y, q.w - 40.0, q.h), 12.5, 600, ink);
+        ui.spot(q, l, 12.0, Act::Hands).role = Role::Toggle(on);
+        r.cut_left(12.0);
+        if on {
+            ui.text(tr("Claude sees your screen and uses your mouse. Stay nearby."), r, 12.0, 400, c.dim);
+        }
+    }
     let b = foot.cut_right(46.0);
     foot.cut_right(8.0);
     let hint = match st.voice.speak {
@@ -110,6 +127,47 @@ pub fn draw(ui: &mut Ui) {
     ui.out.body = Some((a, h));
     // A new question is always worth seeing; after that whoever reads further up is left there.
     ui.out.end = Some(chat.busy && chat.lines.last().is_some_and(|l| l.text.is_empty()));
+}
+
+const CONFIRM_W: f32 = 420.0;
+/// Two short answers stand side by side.
+fn side_by_side(o: &[String]) -> bool {
+    o.len() == 2 && o.iter().all(|o| o.chars().count() < 22)
+}
+pub fn confirm_size(st: &State, sh: &smooth_compose::painter::Shared, ctx: Ctx) -> (f32, f32) {
+    let w = CONFIRM_W.min(ctx.w - 24.0);
+    let Some(a) = &st.hands.ask else { return (w, 120.0) };
+    let text = sh.measure(&a.text, 14.0, 600, Some(w - 2.0 * PAD)).1.ceil();
+    let rows = if side_by_side(&a.options) { 1 } else { a.options.len() } as f32;
+    (w, (2.0 * PAD + 26.0 + text + 14.0 + rows * 44.0 - 8.0 + 26.0).min(ctx.h - 90.0))
+}
+/// The assistant wants to know something before it goes on.
+pub fn confirm(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(q) = &st.hands.ask else { return };
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut top = a.cut_top(18.0);
+    ui.p.icon(g::HAND, top.cut_left(18.0), 13.0, c.accent);
+    top.cut_left(8.0);
+    ui.text(tr("Claude asks before it goes on"), top, 12.0, 600, c.dim);
+    a.cut_top(8.0);
+    ui.text(tr("Esc stops everything"), a.cut_bottom(16.0), 11.5, 400, c.dim);
+    a.cut_bottom(10.0);
+    let two = side_by_side(&q.options);
+    let rows = if two { 1 } else { q.options.len() } as f32;
+    let mut foot = a.cut_bottom(rows * 44.0 - 8.0);
+    a.cut_bottom(14.0);
+    ui.p.text(&q.text, a, TextStyle { size: 14.0, weight: 600, align: Align::Left, color: c.text, wrap: true });
+    let half = (foot.w - 8.0) / 2.0;
+    for (n, o) in q.options.iter().enumerate() {
+        let r = if two { foot.cut_left(half) } else { foot.cut_top(36.0) };
+        if two {
+            foot.cut_left(8.0);
+        } else {
+            foot.cut_top(8.0);
+        }
+        ui.button(r, None, o, if n == 0 { Kind::Primary } else { Kind::Normal }, Act::HandsAnswer(n));
+    }
 }
 
 /// A line in the list of conversations.

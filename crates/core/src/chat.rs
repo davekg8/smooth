@@ -83,6 +83,10 @@ pub fn with_picture(text: &str, png: &[u8]) -> String {
     let words = serde_json::json!({ "type": "text", "text": text });
     serde_json::json!({ "type": "user", "message": { "role": "user", "content": [picture, words] } }).to_string() + "\n"
 }
+/// The same for words alone.
+pub fn message(text: &str) -> String {
+    serde_json::json!({ "type": "user", "message": { "role": "user", "content": text } }).to_string() + "\n"
+}
 fn base64(b: &[u8]) -> String {
     const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
@@ -112,6 +116,8 @@ pub enum Event {
     /// All is said. The whole text comes along, for the case that nothing of it came before.
     Done(String),
     Failed(String),
+    /// It wants to do something and waits for an answer.
+    May(crate::hands::Wish),
 }
 
 /// One line of what a tool prints. Whatever is not understood is nothing.
@@ -148,6 +154,7 @@ fn claude(v: &Value) -> Vec<Event> {
             let said = text(v, "result").to_string();
             vec![if bad { Event::Failed(said) } else { Event::Done(said) }]
         }
+        "control_request" => crate::hands::wish(v).map(Event::May).into_iter().collect(),
         _ => vec![],
     }
 }
