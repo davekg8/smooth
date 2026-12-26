@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{Edge, Island, Zone};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -322,18 +322,25 @@ impl Overlay {
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
-        // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
+        // Adding a pin changes the width of its part of the bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
             let old = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == What::Quick(Quick::Tray));
             if let (Some(old), Some((_, new))) = (old, places.iter().find(|p| p.0 == Island::Status)) {
                 let dx = old.rect.x - new.x;
+                let zone = st.cfg.bar.zone(Island::Status);
+                // The other parts stay, and whatever would lie on them or off the screen has to go for now.
+                let still: Vec<_> = places.iter().filter(|p| st.cfg.bar.zone(p.0) != zone).map(|p| p.1).collect();
                 places.retain_mut(|(i, r)| {
+                    if st.cfg.bar.zone(*i) != zone {
+                        return true;
+                    }
                     r.x += dx;
-                    *i == Island::Status || (r.x >= layout::MARGIN && r.right() <= self.ctx.w - layout::MARGIN)
+                    let free = still.iter().all(|s| r.right() <= s.x || r.x >= s.right());
+                    *i == Island::Status || free && r.x >= layout::MARGIN && r.right() <= self.ctx.w - layout::MARGIN
                 });
             }
         }
-        if self.alone {
+        if self.alone && st.cfg.bar.zone(Island::Pill) == Zone::Middle {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
             }
