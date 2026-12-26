@@ -516,6 +516,7 @@ mod tests {
     fn a_click_by_a_program_is_told_apart() {
         register().unwrap();
         let (_, input) = pair(100, 100, 200, 200).unwrap();
+        place(input, 100, 100, 200, 200);
         region(input, (0, 0), &[(0, 0, 200, 200, 0)]);
         visible(input, true);
         raise(input);
