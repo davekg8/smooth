@@ -3,6 +3,29 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.10.0
+
+This brings in what is new in version 0.5.0 of [Smooth](https://github.com/fursonek/smooth/releases/tag/v0.5.0), made by its author and those who joined in.
+
+### New
+
+- Icons of programs in the background can be pinned to the bar. Choose "Pin icons" in quick settings, or go to *Settings → Bar → Tray icons*.
+- With a bar on every screen, each can show only the apps that have a window there. It is "Open apps" under *Settings → Bar*.
+- Panels can float beside the bar, so nothing on it moves when they open. Turn on "Floating panels" under *Settings → Bar*.
+- The preview of a player has buttons for previous, pause and next, and they reach that player and no other.
+- The volume of each app is one click away: the arrow next to the volume in quick settings.
+- The size of the app icons on the bar can be chosen, from 16 to 32 pixels.
+- A middle click can close an app instead of opening a new window. There is a switch for it under *Settings → Bar*.
+- The disk island can show how busy the disk is instead of the free space.
+- The accent can be the one of Windows.
+
+### Better
+
+- Changing a colour or a size no longer takes you back to the top of the settings.
+- SourceTree and other programs that show their progress on the taskbar no longer crash at their start.
+- Menus of icons in the background are no longer covered by the bar.
+- Two updates right after each other no longer get in each other's way.
+
 ## 0.9.0
 
 ### New
