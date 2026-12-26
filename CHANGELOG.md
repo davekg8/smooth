@@ -3,6 +3,69 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.11.0
+
+This brings in what is new in version 0.6.0 of [Smooth](https://github.com/fursonek/smooth/releases/tag/v0.6.0), made by its author and more than fifty others.
+
+### New
+
+- Smooth speaks 16 languages: English, Czech, German, Spanish, French, Italian, Hungarian, Polish, Portuguese, Vietnamese, Turkish,
+  Russian, Japanese, Korean, and Chinese in both ways of writing. It follows the language of Windows, or the one you choose under
+  Settings → General.
+- "Dentist tomorrow 3pm" works in all of them, and so does a timer. Smooth also understands the languages of the keyboards you have
+  installed.
+- A button in the corner shows the desktop, and a second click brings your windows back. Turn on "Show desktop" under Settings → Bar →
+  Islands. It can be dragged along the bar like the others.
+- Win and Alt+Tab can open Smooth in full-screen games too. They follow what you chose under Settings → Shortcuts.
+- Win+N opens the notifications, Win+Ctrl+V the volume of each app, and Ctrl+Esc opens Start.
+- The clipboard list has a button that clears everything you did not keep, and buttons to copy, keep and delete on the chosen row.
+- The limits of Claude can come from the Claude app, without Claude Code. Choose it under Settings → AI limits.
+- A click on the cover or the title of a song opens its player.
+- Alt+Tab shows a picture of minimized windows.
+- Your own events count down in the pill, not only those from calendar links.
+- The list of Wi-Fi networks has a button to look again.
+
+### Better
+
+- The settings stay open next to other windows, so you can look something up while you change them.
+- Login codes from notifications are not written to the disk, unless you keep one. Those that older versions kept there are removed.
+- Notifications are read only while something shows them, and only when there are new ones.
+- The bars of the player follow the music, also when it is quiet or plays on another output.
+- Live wallpapers keep moving while a panel is open.
+- Panels leave the disks and the power settings alone until something shows them, so they open faster.
+- Search finds names with more accents without typing them, and knows more kinds of web addresses.
+- Chinese, Japanese and Korean text is drawn inside the field while you compose it.
+- Removing Smooth leaves nothing behind that it added elsewhere.
+- The language no longer depends on your region. With Windows in English, Smooth is in English. The chat, voice and work on the PC are in
+  English, French and Polish so far, and in English for everybody else.
+- "Show desktop" and pinned icons know the left, middle and right of the bar.
+
+### Fixed
+
+- The Start menu of Windows should no longer open together with ours. That happened with games like Counter-Strike 2, on a busy PC, and
+  next to PowerToys. If it still does for you, tell us in which game.
+- Start opens only when Win was pressed alone, not after a longer shortcut.
+- The taskbar of Windows hides also when Smooth starts before it. A restart of Explorer is no longer held up, and icons in the background
+  come back after it.
+- With space reserved for the bar, windows end where it begins again.
+- The bar stays while the menu of an icon in the background is open. Their menus open next to them, and a double click reaches them.
+- Notifications of Windows make their sound again.
+- Smooth joins WPA3 and older WPA networks, and keeps a saved network when joining fails.
+- The brightness of a laptop screen is right on battery, and quick settings notice the charger and waking up.
+- Previews of windows come back after the graphics driver was reset.
+- A window closed in Alt+Tab no longer leaves a gap, and a last row that is not full stands in the middle.
+- "Draw on it" opens the picture in newer versions of the Snipping Tool.
+- Space on a button no longer types a space into the search field as well.
+- Cleared notifications stay cleared.
+- The pill names only programs that really use the microphone.
+- The limits of Codex come from the newest session of the account you use.
+- Events that repeat once a quarter, every two weeks or on extra dates show on the right days.
+- Login codes that look like a year are found, and telephone numbers are not taken for one.
+- The calculator reads 5,000 as five thousand, and a price is no longer taken for a time.
+- A copy of more than 500 files is kept whole.
+- "Run as administrator" keeps what a shortcut hands to its program.
+- Steam games are in Start once, not twice.
+
 ## 0.10.0
 
 This brings in what is new in version 0.5.0 of [Smooth](https://github.com/fursonek/smooth/releases/tag/v0.5.0), made by its author and those who joined in.

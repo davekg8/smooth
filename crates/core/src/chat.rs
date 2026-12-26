@@ -1,6 +1,6 @@
 //! The chat: what the command line tools of Claude and Gemini say while they answer, and how an answer is laid out.
 use crate::config::Helper;
-use crate::i18n::{tongue, Tongue};
+use crate::i18n::language_code;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -211,10 +211,23 @@ impl Chore {
     pub const ALL: [Chore; 4] = [Chore::Correct, Chore::Translate, Chore::Shorten, Chore::Explain];
     /// What to tell the assistant; one line without quotes, which would not survive every command prompt.
     pub fn order(self) -> String {
-        let own = match tongue() {
-            Tongue::English => "English",
-            Tongue::Polish => "Polish",
-            Tongue::French => "French",
+        let own = match language_code() {
+            "cs" => "Czech",
+            "de" => "German",
+            "es" => "Spanish",
+            "fr" => "French",
+            "hu" => "Hungarian",
+            "it" => "Italian",
+            "ja" => "Japanese",
+            "ko" => "Korean",
+            "pl" => "Polish",
+            "pt" => "Portuguese",
+            "ru" => "Russian",
+            "tr" => "Turkish",
+            "vi" => "Vietnamese",
+            "zh-cn" => "Simplified Chinese",
+            "zh-tw" => "Traditional Chinese",
+            _ => "English",
         };
         let what = match self {
             Chore::Correct => "Correct the spelling, grammar and punctuation of the text. Keep its language, its tone, its line breaks and everything that is right already.".to_string(),

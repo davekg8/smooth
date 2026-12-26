@@ -240,8 +240,8 @@ impl App {
         }
         self.dirty |= topic::PILL | topic::CHAT;
         let was = self.st.hands.step.take().is_some();
-        if was && !self.keys_wanted() {
-            keys::stop();
+        if was {
+            self.take_keys();
         }
         was
     }
