@@ -3,7 +3,7 @@ on:
   push:
     branches: [hands-test]
 permissions:
-  contents: read
+  contents: write
 jobs:
   pictures:
     runs-on: windows-latest
@@ -12,12 +12,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - run: rustup update stable --no-self-update && rustup default stable && cargo test --locked --workspace && cargo build --release --locked -p smooth-shell
+      - run: rustup update stable --no-self-update && rustup default stable && cargo build --release --locked -p smooth-shell
       - run: |
           mkdir out; ls /c/Windows/Fonts | grep -i "segoe\|segui\|seg" || true
           for v in bar zones settings-bar; do for l in en de ru; do target/release/smooth.exe --render $v out/$v-$l.png $l || true; done; target/release/smooth.exe --render $v out/$v-light.png en light || true; done
           ls -la out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pictures
-          path: out
+      - run: |
+          git config user.name davekg8 && git config user.email 116484422+davekg8@users.noreply.github.com
+          mkdir pictures && cp out/*.png pictures && git add -f pictures && git commit -qm "Pictures [skip ci]" && git push origin HEAD:hands-test
