@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.11.1
+
+### Better
+
+- Click a paired Bluetooth headset or speaker in quick settings to connect it, and once more to let go of it. Mice, keyboards and phones still
+  connect from their side, and a new device is added in the settings of Windows.
+
 ## 0.11.0
 
 This brings in what is new in version 0.6.0 of [Smooth](https://github.com/fursonek/smooth/releases/tag/v0.6.0), made by its author and more than fifty others.
