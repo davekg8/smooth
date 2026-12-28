@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.11.2
+
+### Better
+
+- The search keeps its height. With few results the panel used to shrink and the search field went down with it; now it stays where it is
+  while you type.
+
 ## 0.11.1
 
 ### Better
