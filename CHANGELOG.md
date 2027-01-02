@@ -3,6 +3,29 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.12.0
+
+This brings in what is new in versions 0.7.0, 0.7.1 and 0.7.2 of [Smooth](https://github.com/fursonek/smooth/releases), made by its author
+and many others. Most of it is off until you switch it on, and the settings have a search field to find it.
+
+### New
+
+- Apps on the bar show the number of unread messages and how far a copy or a download is.
+- The ends of the bar are now those of the original. Your islands stay where you had put them.
+- Headphones and speakers are connected and disconnected with a button of their own.
+- Start has folders, a list with letters, three sizes and three places to open. Win+X opens the tools of Windows.
+- Alt+Tab has sharper pictures and a button to close a window. Alt with the key above Tab can go through the windows of one app.
+- Text can be copied out of a picture, a link becomes a QR code, and the clipboard list is encrypted on the disk.
+- The words of a song, a finished download, Caps Lock and a reminder before an event can show in the pill.
+- The bar can stand at the left or the right edge, or be one strip of glass.
+- 40 languages, and a page for the chat among the new ones of the settings.
+
+### Better
+
+- A window you choose on the bar or in Alt+Tab comes to the front for certain.
+- The bar comes back to its place after the PC was locked or the graphics card was reset.
+- The search keeps its height here too, and the chat, the voice, the help with copied texts and Claude working on the PC are as they were.
+
 ## 0.11.2
 
 ### Better
