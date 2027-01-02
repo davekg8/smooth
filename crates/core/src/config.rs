@@ -977,6 +977,8 @@ impl Status {
 pub struct PillCfg {
     /// It lives at the top of the screen and comes out when there is something to say. See `Config::island`.
     pub top: bool,
+    /// There, music and timers stay as a small sign. Otherwise they go too, until the pointer asks for them at the edge.
+    pub stay: bool,
     pub at_rest: AtRest,
     /// For `AtRest::Words`. Empty: the greeting.
     pub words: String,
@@ -1309,7 +1311,20 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { top: false, at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
+        Self {
+            top: false,
+            stay: false,
+            at_rest: AtRest::Greeting,
+            words: String::new(),
+            brightness: true,
+            changes: false,
+            music: true,
+            quiet: vec![],
+            keys: true,
+            progress: false,
+            player: false,
+            lyrics: false,
+        }
     }
 }
 impl Default for Home {

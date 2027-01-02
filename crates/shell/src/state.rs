@@ -1587,7 +1587,16 @@ impl State {
     }
     /// Whether the pill stays off the bar, as it has nothing to say.
     pub fn pill_away(&self, monitor: isize) -> bool {
-        (self.cfg.pill.at_rest == AtRest::Nothing || self.cfg.island()) && self.pill(monitor) == Pill::Idle
+        if self.cfg.island() {
+            return self.pill(monitor) == Pill::Idle || self.pill_waits(monitor);
+        }
+        self.cfg.pill.at_rest == AtRest::Nothing && self.pill(monitor) == Pill::Idle
+    }
+    /// Whether the island at the top has gone although something is still going on, which the pointer can ask for at the edge.
+    /// It does not go while an agent needs an answer.
+    pub fn pill_waits(&self, monitor: isize) -> bool {
+        let asks = || self.pill(monitor) == Pill::Agents && self.busy_agents().first().is_some_and(|a| a.phase.waits());
+        self.cfg.island() && !self.cfg.pill.stay && self.pill(monitor) != Pill::Idle && !self.pill_lies(monitor) && !asks()
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {

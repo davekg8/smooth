@@ -534,7 +534,8 @@ comes forward instead. A message never puts a window away, as a click on the ico
 
 It is the pill, only in another place (`Config::island`). `layout::islands` leaves it out of the row and puts it at the top, so whatever it says
 or grows into moves nobody. It uses what the pill of an upright bar can do already: it says everything while that is new or pointed at
-(`State::pill_lies`), and otherwise only a sign and a number (`bar::small`). `Overlay::edge_of` is the edge an island comes from. While the
+(`State::pill_lies`), and then it goes (`State::pill_waits`), or stays as a sign and a number (`bar::small`) for who prefers that. A short line at
+the edge listens for the pointer meanwhile, and only while something is going on, as it takes the clicks there. `Overlay::edge_of` is the edge an island comes from. While the
 island is out, the window for showing things covers all of the screen; clicks still only end up with us where there is glass.
 
 ## Chat

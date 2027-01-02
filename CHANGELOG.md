@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.13.1
+
+### Better
+
+- The island at the top goes away for music, timers and events too, a few seconds after they begin. Touch the middle of the top edge to see them
+  again. It only stays while an agent waits for your answer.
+- Who wants music and timers in sight all the time can switch that on under Settings → Islands.
+
 ## 0.13.0
 
 ### New

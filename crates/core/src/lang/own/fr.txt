@@ -149,3 +149,5 @@ Island at the top = Île en haut de l’écran
 Notifications, music, timers, codes, the volume and Claude = Notifications, musique, minuteur, codes, volume, Claude
 Right-click the bar to open the quick settings. = Fais un clic droit sur la barre pour ouvrir les paramètres rapides.
 Drag islands along the bar to arrange them. = Fais glisser les îlots sur la barre pour les organiser.
+Keep music and timers in sight = Garder la musique et le minuteur visibles
+Otherwise, touch the top edge in the middle to see them = Sinon, touche le bord du haut au milieu pour les voir

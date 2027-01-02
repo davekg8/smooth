@@ -106,3 +106,5 @@ Disconnecting… = Rozłączanie…
 Disconnect = Rozłącz
 Island at the top = Wyspa u góry ekranu
 Notifications, music, timers, codes, the volume and Claude = Powiadomienia, muzyka, minutniki, kody, głośność, Claude
+Keep music and timers in sight = Zawsze pokazuj muzykę i minutniki
+Otherwise, touch the top edge in the middle to see them = Inaczej dotknij środka górnej krawędzi, by je zobaczyć

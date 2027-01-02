@@ -404,6 +404,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "status.keyboard",
             "status.keyboard_pill",
             "pill.top",
+            "pill.stay",
             "pill.at_rest",
             "pill.brightness",
             "pill.changes",
@@ -902,7 +903,9 @@ fn pill(l: &mut List) {
     if cfg.bar.edge == Edge::Bottom {
         l.toggle(tr("Island at the top"), tr("Notifications, music, timers, codes, the volume and Claude"), cfg.pill.top, |c| c.pill.top ^= true);
     }
-    if !cfg.island() {
+    if cfg.island() {
+        l.toggle(tr("Keep music and timers in sight"), tr("Otherwise, touch the top edge in the middle to see them"), cfg.pill.stay, |c| c.pill.stay ^= true);
+    } else {
         at_rest_rows(l);
     }
     l.toggle(tr("Music"), tr("What plays is listed below, so that you can leave it out"), cfg.pill.music, |c| c.pill.music ^= true);

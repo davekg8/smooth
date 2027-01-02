@@ -581,7 +581,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Some(("island", i)) => What::Island(island(i)?),
             Some((kind @ ("pill" | "top" | "small"), mode)) => {
                 // `top-…`: the island at the top, `small-…`: while that is nothing new.
-                st.cfg.pill.top = kind != "pill";
+                (st.cfg.pill.top, st.cfg.pill.stay) = (kind != "pill", kind == "small");
                 st.told_until = (kind == "top").then(|| Instant::now() + Duration::from_secs(60));
                 if !mode.starts_with("music") {
                     st.track = None;

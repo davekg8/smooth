@@ -2422,7 +2422,7 @@ impl App {
     }
     /// Can music be seen in the pill of some screen? Next to a game it can, on another one.
     fn sees_music(&self) -> bool {
-        self.visible && self.screens.iter().any(|s| s.side.shows(Island::Pill) && self.st.pill(s.m.id) == Pill::Media)
+        self.visible && self.screens.iter().any(|s| s.side.shows(Island::Pill) && self.st.pill(s.m.id) == Pill::Media && !self.st.pill_away(s.m.id))
     }
     /// Whether somebody can see in the pill how far the song is.
     fn progress(&self) -> bool {
@@ -2433,12 +2433,15 @@ impl App {
     fn over_music(&self) -> Option<(isize, f32)> {
         let (win, slot @ Slot::Bar(Island::Pill), _) = self.hover? else { return None };
         let s = self.screens.iter().find(|s| s.input == win)?;
-        let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
+        let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill));
         let what = self.st.pill(s.m.id);
+        if f.is_none() && !self.st.pill_waits(s.m.id) {
+            return None;
+        }
         if s.edge.upright() || self.st.cfg.island() {
             return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
-        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
+        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f?.rect.w))
     }
     /// Its keys come when the pointer rests there, not when it passes by, and go with it.
     pub fn media_keys(&mut self) {
@@ -2855,7 +2858,7 @@ impl App {
         let toast = st.cfg.alerts.card == Corner::Off && st.toast.as_ref().is_some_and(|t| t.until > now);
         let told = st.tells(monitor) && (code || toast);
         // At the top it is in nobody's way, and does not come and go with the bar.
-        let island = st.cfg.island() && st.pill(monitor) != Pill::Idle;
+        let island = st.cfg.island() && !st.pill_away(monitor);
         st.voice.speak != Speak::Off || st.hands.step.is_some() || level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing || island)
     }
     /// Where the pointer is on the desktop, or where a finger was a moment ago. Automatic checks only pretend to have one.

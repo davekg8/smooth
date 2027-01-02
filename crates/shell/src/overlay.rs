@@ -1035,6 +1035,10 @@ impl Overlay {
         [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
     }
 
+    /// Whether the island at the top is away but can be called.
+    fn calls(&self, st: &State) -> bool {
+        self.apart && !self.kept_off && self.surface(Slot::Bar(Island::Pill)).is_none() && st.pill_waits(self.m.id)
+    }
     /// How thick the part of a hidden bar is that waits for the pointer.
     fn strip(&self) -> i32 {
         (2.0 * self.scale).round().max(2.0) as i32
@@ -1054,6 +1058,10 @@ impl Overlay {
                 Edge::Right => (r.left, r.top + self.spared, r.right, r.bottom, 0),
                 _ => (r.left, r.top, r.right - self.spared, r.bottom, 0),
             });
+        }
+        if self.calls(st) {
+            let r = px(layout::top_edge(self.ctx), k);
+            v.push((r.x as i32, 0, r.right() as i32, r.h.max(2.0) as i32, 0));
         }
         if self.whole(st) {
             let r = self.band_place(st, 0.0);
@@ -1174,23 +1182,26 @@ impl Overlay {
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
-        slots.into_iter().find_map(|s| {
-            let f = self.surface(s)?;
-            let below = || {
-                let What::Island(i) = f.what else { return None };
-                if !self.to_the_edge(st, i, f.rect).contains(x, y) {
-                    return None;
-                }
-                let edge = self.edge_of(i);
-                // Out in the corner it is the button next to it that is meant.
-                let ((at, _), (len, deep)) = (edge.turn((x - f.rect.x, y - f.rect.y)), edge.turn((f.rect.w, f.rect.h)));
-                let inside = if self.edge.upright() { deep.min(views::bar::PILL_H) } else { deep } / 2.0;
-                let at = if (0.0..len).contains(&at) { at } else { at.clamp(inside, (len - inside).max(inside)) };
-                let r = edge.place((f.rect.w, f.rect.h), Seat { at, off: inside, ..Default::default() });
-                Some((r.x, r.y))
-            };
-            smooth_core::layout::bar_hit(f.local(x, y), below, |x, y| f.page.hit(x, y)).map(|place| (s, place))
-        })
+        slots
+            .into_iter()
+            .find_map(|s| {
+                let f = self.surface(s)?;
+                let below = || {
+                    let What::Island(i) = f.what else { return None };
+                    if !self.to_the_edge(st, i, f.rect).contains(x, y) {
+                        return None;
+                    }
+                    let edge = self.edge_of(i);
+                    // Out in the corner it is the button next to it that is meant.
+                    let ((at, _), (len, deep)) = (edge.turn((x - f.rect.x, y - f.rect.y)), edge.turn((f.rect.w, f.rect.h)));
+                    let inside = if self.edge.upright() { deep.min(views::bar::PILL_H) } else { deep } / 2.0;
+                    let at = if (0.0..len).contains(&at) { at } else { at.clamp(inside, (len - inside).max(inside)) };
+                    let r = edge.place((f.rect.w, f.rect.h), Seat { at, off: inside, ..Default::default() });
+                    Some((r.x, r.y))
+                };
+                smooth_core::layout::bar_hit(f.local(x, y), below, |x, y| f.page.hit(x, y)).map(|place| (s, place))
+            })
+            .or_else(|| (self.calls(st) && layout::top_edge(self.ctx).inset(-1.0, -1.0).contains(x, y)).then_some((Slot::Bar(Island::Pill), None)))
     }
     pub fn spot(&self, s: Slot, p: Place) -> Option<(&Spot, Rect)> {
         let f = self.surface(s)?;

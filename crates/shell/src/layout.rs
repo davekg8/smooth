@@ -126,6 +126,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 fn at_the_top(ctx: Ctx, (w, h): (f32, f32)) -> Rect {
     rect(((ctx.w - w) / 2.0).round(), TOP, w, h)
 }
+/// Where the pointer asks at the edge for what the island has to say while it is away.
+pub fn top_edge(ctx: Ctx) -> Rect {
+    const LEN: f32 = 160.0;
+    rect(((ctx.w - LEN) / 2.0).round(), 0.0, LEN, 2.0)
+}
 /// Whether the pill tells something next to an upright bar that has no place for it at rest.
 fn tells_beside(st: &State, monitor: isize) -> bool {
     st.cfg.pill.at_rest == AtRest::Nothing && st.pill_rest() == Pill::Idle && st.pill_lies(monitor)
@@ -337,6 +342,8 @@ mod tests {
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         st.cfg.pill.top = true;
         st.timer = Some(Timer::up(std::time::Duration::from_secs(60)));
+        assert!(st.pill_away(0) && st.pill_waits(0), "it goes, like everything else there");
+        st.cfg.pill.stay = true;
         let mut size = |st: &State| islands(st, &sh, &mut ctx, None).into_iter().find(|i| i.0 == Island::Pill).map(|i| (i.1.w, i.1.h)).unwrap();
         let small = size(&st);
         st.told_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
@@ -344,6 +351,8 @@ mod tests {
         (st.told_until, st.keys) = (None, Some(Keys { monitor: 0, width: 200.0, hold: false }));
         assert!(small.1 < bar::H && small.0 < told.0 && told.1 == bar::PILL_H);
         assert_eq!(size(&st), told, "the same while it is pointed at");
+        st.cfg.pill.stay = false;
+        assert!(!st.pill_away(0), "the pointer calls it back");
     }
     #[test]
     fn the_pill_can_rest_in_other_ways() {
