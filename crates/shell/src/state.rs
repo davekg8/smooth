@@ -1564,7 +1564,7 @@ impl State {
     }
     /// When silent music leaves the pill to what the user has chosen to see there. The greeting has always waited for its end.
     pub fn gives_way(&self) -> Option<Instant> {
-        self.silent.filter(|_| self.cfg.pill.at_rest != AtRest::Greeting).map(|t| t + SILENCE)
+        self.silent.filter(|_| self.cfg.pill.at_rest != AtRest::Greeting || self.cfg.island()).map(|t| t + SILENCE)
     }
     /// What the pill of an upright bar tells in full once, and then in short. `None`: nothing, or something that says so itself.
     pub fn pill_news(&self) -> Option<String> {
@@ -1577,16 +1577,17 @@ impl State {
         }
     }
     /// Whether the pill of an upright bar lies down over the windows to say all it has to say. What goes on for longer has
-    /// done so when it was new, and does it again while it is pointed at.
+    /// done so when it was new, and does it again while it is pointed at. At the top of the screen it is small and grows in the
+    /// same way.
     pub fn pill_lies(&self, monitor: isize) -> bool {
         let (what, now) = (self.pill(monitor), Instant::now());
         let news = [self.told_until, self.song_until.filter(|_| what == Pill::Media)].into_iter().flatten().any(|t| t > now);
         let more = what != self.pill_rest() || news || self.keys.is_some_and(|k| k.monitor == monitor);
-        self.cfg.bar.edge.upright() && what != Pill::Idle && more && self.no_place.get() != Some(monitor)
+        (self.cfg.bar.edge.upright() || self.cfg.island()) && what != Pill::Idle && more && self.no_place.get() != Some(monitor)
     }
     /// Whether the pill stays off the bar, as it has nothing to say.
     pub fn pill_away(&self, monitor: isize) -> bool {
-        self.cfg.pill.at_rest == AtRest::Nothing && self.pill(monitor) == Pill::Idle
+        (self.cfg.pill.at_rest == AtRest::Nothing || self.cfg.island()) && self.pill(monitor) == Pill::Idle
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {

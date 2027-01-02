@@ -530,6 +530,13 @@ question itself has changed the file. Then the icon of the app is shown instead 
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+## The island at the top
+
+It is the pill, only in another place (`Config::island`). `layout::islands` leaves it out of the row and puts it at the top, so whatever it says
+or grows into moves nobody. It uses what the pill of an upright bar can do already: it says everything while that is new or pointed at
+(`State::pill_lies`), and otherwise only a sign and a number (`bar::small`). `Overlay::edge_of` is the edge an island comes from. While the
+island is out, the window for showing things covers all of the screen; clicks still only end up with us where there is glass.
+
 ## Chat
 
 Answers come from the makers' command line tools, `claude -p` and `agy -p`, which are signed in with the user's account. `shell/chat.rs` starts one

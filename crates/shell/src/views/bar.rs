@@ -19,6 +19,8 @@ use smooth_platform::tray::Pace;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
+/// The island at the top while nothing is new.
+const SMALL_H: f32 = 30.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps, and the picture for it among the chosen ones.
 pub const START: &str = "start:";
@@ -121,11 +123,16 @@ pub fn pill_slot(st: &State, sh: &Shared) -> f32 {
 /// How wide the pill is when it lies, also while it does not.
 pub fn pill_width(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: false };
-    pill(&mut f, st, ctx);
+    if st.cfg.island() {
+        says(&mut f, st, ctx, st.pill(ctx.monitor), 0.0);
+    } else {
+        pill(&mut f, st, ctx);
+    }
     f.x.ceil()
 }
 pub fn pill_height(st: &State, monitor: isize) -> f32 {
     match st.pill(monitor) {
+        _ if st.cfg.island() && !st.pill_lies(monitor) => SMALL_H,
         Pill::Toast => 62.0,
         _ => PILL_H,
     }
@@ -1239,6 +1246,9 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let now = st.pill(ctx.monitor);
+    if st.cfg.island() && !st.pill_lies(ctx.monitor) {
+        return small(f, st, now);
+    }
     let level = matches!(now, Pill::Volume | Pill::Light);
     // From an upright bar it comes out over the windows, where nobody has a place to keep.
     let free = level && st.pill_lies(ctx.monitor);
@@ -1565,6 +1575,54 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             }
         }
     }
+}
+
+/// At the top of the screen, while it is nothing new: a sign at one end and how it goes at the other, and no more than that
+/// over the window below.
+fn small(f: &mut Flow, st: &State, what: Pill) {
+    let c = f.c;
+    f.gap(8.0);
+    match what {
+        Pill::Media => {
+            let Some(t) = &st.track else { return };
+            f.add(20.0, |ui, r| {
+                let r = r.center(20.0, 20.0);
+                match &st.cover {
+                    Some(k) => ui.p.image(&k.1, r, 6.0, 1.0),
+                    None => ui.picture(&IconRef::App(t.app.clone()), r),
+                }
+            });
+            f.gap(28.0);
+            f.add(22.0, |ui, r| ui.out.wave = Some((r.center(22.0, 14.0), music_color(st))));
+        }
+        Pill::Timer => {
+            let Some(t) = &st.timer else { return };
+            let (time, full) = t.shown();
+            f.add(18.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 7.5, 2.4, full, c.accent, c.track));
+            f.gap(14.0);
+            let like = if t.counts_up() { time.replace(|c: char| c.is_ascii_digit(), "0") } else { countdown(t.total) };
+            f.sized(&time, &like, 13.0, 600, if t.paused.is_some() { c.dim } else { c.text });
+        }
+        Pill::Agents => {
+            let list = st.busy_agents();
+            let waits = list.first().is_some_and(|a| a.phase.waits());
+            f.add(18.0, |ui, r| match list.first().and_then(|a| st.app_by(a.by)) {
+                Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(18.0, 18.0)),
+                None => ui.p.icon(g::CODE, r, 14.0, c.dim),
+            });
+            f.gap(18.0);
+            f.text(&list.len().to_string(), 13.0, 600, if waits { c.warn } else { c.text });
+        }
+        Pill::Next(start, _) => {
+            let min = ((start - st.now + 59) / 60).max(0);
+            f.icon(g::CALENDAR, 13.0, c.accent);
+            f.gap(14.0);
+            f.text(&format!("{min} {}", tr("min")), 13.0, 600, c.text);
+        }
+        // Everything else is new for as long as it is there.
+        _ => f.gap(SMALL_H - 16.0),
+    }
+    f.gap(10.0);
 }
 
 /// The same on an upright bar, where there is room for a sign and a number below it. What only comes for a moment is as

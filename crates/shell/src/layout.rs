@@ -11,6 +11,8 @@ use std::cmp::Ordering;
 pub const GAP: f32 = 8.0;
 /// How far panels stay from the edges of the screen at least.
 const MARGIN: f32 = 8.0;
+/// How far the island at the top is from the edge.
+const TOP: f32 = 4.0;
 /// How far the windows stay from the bar. One that is right at the edge of the screen touches them too.
 fn air(st: &State) -> f32 {
     st.cfg.bar.distance.min(4.0)
@@ -42,7 +44,10 @@ pub fn mirrored(st: &State) -> bool {
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let bar = &st.cfg.bar;
     let (edge, margin) = (bar.edge, bar.distance);
-    let (width, grown) = (edge.turn((ctx.w, ctx.h)).0, grown.filter(|_| !edge.upright()));
+    // The pill may be at the top, and then neither it nor what it grows into has to do with the others.
+    let apart = st.cfg.island();
+    let on_top = grown.filter(|g| apart && g.0 == Island::Pill).map(|g| g.1);
+    let (width, grown) = (edge.turn((ctx.w, ctx.h)).0, grown.filter(|_| !edge.upright() && on_top.is_none()));
     let order: Vec<_> = st.islands_on(ctx.monitor).collect();
     let at = |i: Island| order.iter().position(|o| *o == i).unwrap_or(0);
     let from_pill = |i: Island| at(i).abs_diff(at(Island::Pill));
@@ -54,7 +59,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // A panel that grows out of the pill brings it back while it is open.
-    if (st.pill_away(ctx.monitor) && grown.is_none_or(|g| g.0 != Island::Pill)) || tells_beside(st, ctx.monitor) {
+    if (st.pill_away(ctx.monitor) && grown.is_none_or(|g| g.0 != Island::Pill)) || apart || tells_beside(st, ctx.monitor) {
         items.retain(|i| i.kind != Island::Pill);
     }
     // The apps take what the others leave.
@@ -108,11 +113,18 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     if edge.upright() && !st.pill_away(ctx.monitor) {
         lay_pill(st, sh, *ctx, &mut out);
     }
+    if apart && (on_top.is_some() || !st.pill_away(ctx.monitor)) {
+        out.push((Island::Pill, at_the_top(*ctx, on_top.unwrap_or_else(|| bar::size(st, sh, *ctx, Island::Pill)))));
+    }
     if mirrored(st) {
         // Up to here all counts from where the bar begins, which is the right end.
         out.iter_mut().for_each(|p| p.1 = p.1.mirror(ctx.w));
     }
     out
+}
+/// The island at the top of the screen, which grows down and to both sides.
+fn at_the_top(ctx: Ctx, (w, h): (f32, f32)) -> Rect {
+    rect(((ctx.w - w) / 2.0).round(), TOP, w, h)
 }
 /// Whether the pill tells something next to an upright bar that has no place for it at rest.
 fn tells_beside(st: &State, monitor: isize) -> bool {
@@ -136,11 +148,15 @@ fn lay_pill(st: &State, sh: &Shared, ctx: Ctx, all: &mut Vec<(Island, Rect)>) {
 
 /// How far from the edge a floating panel starts. Keeps the whole row clear, even when a notification makes the pill taller.
 fn inset(st: &State, monitor: isize) -> f32 {
-    let pill = if st.cfg.bar.edge.upright() { bar::PILL_H } else { bar::pill_height(st, monitor) };
+    let pill = if st.cfg.bar.edge.upright() || st.cfg.island() { bar::PILL_H } else { bar::pill_height(st, monitor) };
     st.cfg.bar.distance + pill + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
 }
 /// How tall a panel of an island can be.
 pub fn room(st: &State, ctx: Ctx) -> f32 {
+    if st.cfg.island() {
+        // From the top down to the bar.
+        return ctx.h - strip(st) - TOP - MARGIN;
+    }
     // Beside an upright bar it has all of the height.
     let over_the_bar = st.cfg.bar.floating_panels && !st.cfg.bar.edge.upright();
     ctx.h - if over_the_bar { inset(st, ctx.monitor) + MARGIN } else { 24.0 }
@@ -192,6 +208,11 @@ pub fn alone(st: &State, ctx: Ctx, len: f32) -> f32 {
 /// Keep an open panel where it is although its row has become wider or narrower.
 pub fn hold(st: &State, ctx: Ctx, places: &mut Vec<(Island, Rect)>, i: Island, x: f32) {
     let zone = |k: Island| st.cfg.bar.zone(k);
+    let top = places.iter().position(|p| p.0 == Island::Pill && st.cfg.island()).map(|n| places.remove(n));
+    keep(st, ctx, places, i, x, zone);
+    places.extend(top);
+}
+fn keep(st: &State, ctx: Ctx, places: &mut Vec<(Island, Rect)>, i: Island, x: f32, zone: impl Fn(Island) -> Option<Zone>) {
     // From where the row begins, and back again.
     let from = |x: f32, w: f32| if mirrored(st) { ctx.w - x - w } else { x };
     let Some(dx) = places.iter().find(|p| p.0 == i).map(|p| from(x, p.1.w) - from(p.1.x, p.1.w)).filter(|dx| *dx != 0.0) else { return };
@@ -224,6 +245,9 @@ fn popover_at(st: &State, ctx: Ctx, from: (f32, f32), size: (f32, f32)) -> Rect 
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
+    if st.cfg.island() && from.bottom() < ctx.h / 4.0 {
+        return within(ctx, rect(from.cx() - s.0 / 2.0, from.bottom() + gap, s.0, s.1));
+    }
     let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
     let (from, (len, deep)) = (edge.seat(screen, from), edge.turn(s));
     let off = from.far().max(st.cfg.bar.distance + bar::PILL_H - 3.0) + gap;
@@ -282,6 +306,44 @@ mod tests {
     }
     fn apart(a: Rect, b: Rect) -> bool {
         a.x >= b.right() || b.x >= a.right() || a.y >= b.bottom() || b.y >= a.bottom()
+    }
+    #[test]
+    fn the_island_at_the_top_moves_nobody() {
+        let sh = shared();
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0)] {
+            let (mut ctx, mut st) = screen(w, h);
+            st.cfg.pill.top = true;
+            let rest = islands(&st, &sh, &mut ctx, None);
+            assert!(rest.iter().all(|i| i.0 != Island::Pill), "nothing to say");
+            assert!(!no_room(&st, &sh, ctx).contains(&Island::Pill));
+            st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+            let says = islands(&st, &sh, &mut ctx, None);
+            let home = crate::views::size(&st, &sh, ctx, &What::Home);
+            for all in [says, islands(&st, &sh, &mut ctx, Some((Island::Pill, home)))] {
+                let (pill, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|i| i.0 == Island::Pill);
+                assert_eq!(others, rest);
+                let r = pill[0].1;
+                assert!((r.cx() - w / 2.0).abs() <= 1.0 && r.y == TOP && r.bottom() < h - strip(&st), "{r:?}");
+            }
+            // What belongs to it opens below it, not over the bar.
+            let tip = above(&st, ctx, rect(w / 2.0, 10.0, 20.0, 20.0), (80.0, 30.0), 9.0);
+            assert_eq!(tip.y, 39.0);
+        }
+    }
+    #[test]
+    fn the_island_at_the_top_is_small_until_it_has_news() {
+        use crate::state::{Keys, Timer};
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.pill.top = true;
+        st.timer = Some(Timer::up(std::time::Duration::from_secs(60)));
+        let mut size = |st: &State| islands(st, &sh, &mut ctx, None).into_iter().find(|i| i.0 == Island::Pill).map(|i| (i.1.w, i.1.h)).unwrap();
+        let small = size(&st);
+        st.told_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        let told = size(&st);
+        (st.told_until, st.keys) = (None, Some(Keys { monitor: 0, width: 200.0, hold: false }));
+        assert!(small.1 < bar::H && small.0 < told.0 && told.1 == bar::PILL_H);
+        assert_eq!(size(&st), told, "the same while it is pointed at");
     }
     #[test]
     fn the_pill_can_rest_in_other_ways() {

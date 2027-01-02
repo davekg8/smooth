@@ -145,3 +145,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 For another PC or to be safe. The addresses of your calendars are in it too = Pour un autre PC ou par sécurité. Les adresses de tes calendriers y sont aussi
 What you pinned, hid or named stays = Ce que tu as épinglé, masqué ou nommé reste
 Your Claude Code is too old for this. Please update it = Ton Claude Code est trop ancien pour cela. Mets-le à jour
+Island at the top = Île en haut de l’écran
+Notifications, music, timers, codes, the volume and Claude = Notifications, musique, minuteur, codes, volume, Claude
+Right-click the bar to open the quick settings. = Fais un clic droit sur la barre pour ouvrir les paramètres rapides.
+Drag islands along the bar to arrange them. = Fais glisser les îlots sur la barre pour les organiser.

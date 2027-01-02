@@ -975,6 +975,8 @@ impl Status {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PillCfg {
+    /// It lives at the top of the screen and comes out when there is something to say. See `Config::island`.
+    pub top: bool,
     pub at_rest: AtRest,
     /// For `AtRest::Words`. Empty: the greeting.
     pub words: String,
@@ -1307,7 +1309,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
+        Self { top: false, at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
     }
 }
 impl Default for Home {
@@ -1488,8 +1490,16 @@ impl Config {
         if let Some(monday) = t.get("general").filter(|g| g.get("week").is_none()).and_then(|g| g.get("week_starts_monday")?.as_bool()) {
             c.general.week = if monday { Week::Monday } else { Week::Sunday };
         }
+        // Who has this fork from before asked for it. In a new one it is off, as the original has no such thing.
+        if t.contains_key("chat") && t.get("pill").is_none_or(|p| p.get("top").is_none()) {
+            c.pill.top = true;
+        }
         c.repair();
         c
+    }
+    /// Whether the pill is an island of its own at the top of the screen. At the other edges the bar is or may be in its way.
+    pub fn island(&self) -> bool {
+        self.pill.top && self.bar.edge == Edge::Bottom
     }
     /// Without ours, those of Windows are all there is.
     pub fn hides_banners(&self) -> bool {
@@ -1591,6 +1601,13 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_island_is_at_the_top_for_those_who_asked() {
+        let top = |t: &str| Config::parse(t).island();
+        assert_eq!([top(""), top("[pill]\nmusic = true"), top("[pill]\ntop = true")], [false, false, true]);
+        assert_eq!([top("[chat]"), top("[chat]\n[pill]\nmusic = true"), top("[chat]\n[pill]\ntop = false")], [true, true, false]);
+        assert!(!top("[pill]\ntop = true\n[bar]\nedge = 'top'"), "the bar is there");
+    }
     #[test]
     fn the_ends_of_the_bar_from_before() {
         use Island::*;

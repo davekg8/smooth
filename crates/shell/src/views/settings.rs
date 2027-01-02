@@ -403,6 +403,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "status.devices",
             "status.keyboard",
             "status.keyboard_pill",
+            "pill.top",
             "pill.at_rest",
             "pill.brightness",
             "pill.changes",
@@ -759,6 +760,8 @@ fn islands(l: &mut List) {
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
+            // It is at the top of the screen.
+            Island::Pill if cfg.island() => {}
             _ => {
                 let sub = l.room(i);
                 l.pick(island_name(i), sub, &places)
@@ -878,10 +881,9 @@ fn islands(l: &mut List) {
     pill(l);
 }
 
-fn pill(l: &mut List) {
+fn at_rest_rows(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
-    l.section(tr("Pill"));
     let rests = at_rest();
     let widest = rests.iter().map(|r| l.ui.p.measure(r.1, 13.0, 600)).fold(0.0, f32::max);
     let label = rests.iter().find(|r| r.0 == cfg.pill.at_rest).map_or("", |r| r.1);
@@ -891,6 +893,17 @@ fn pill(l: &mut List) {
         AtRest::Words => l.field(tr("Your own words"), tr("Without any, it greets you"), Field::Words, &super::bar::greeting(st)),
         AtRest::Weather if cfg.weather.town.is_none() => l.button(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), tr("Choose"), Act::Open(What::Settings(Page::Feeds))),
         _ => {}
+    }
+}
+fn pill(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
+    l.section(tr("Pill"));
+    if cfg.bar.edge == Edge::Bottom {
+        l.toggle(tr("Island at the top"), tr("Notifications, music, timers, codes, the volume and Claude"), cfg.pill.top, |c| c.pill.top ^= true);
+    }
+    if !cfg.island() {
+        at_rest_rows(l);
     }
     l.toggle(tr("Music"), tr("What plays is listed below, so that you can leave it out"), cfg.pill.music, |c| c.pill.music ^= true);
     if cfg.pill.music {

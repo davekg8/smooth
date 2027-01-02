@@ -799,7 +799,7 @@ impl App {
 
     /// The pill of an upright bar says in full what has just begun, before it goes on in short.
     fn tell(&mut self) {
-        let news = self.st.cfg.bar.edge.upright().then(|| self.st.pill_news()).flatten();
+        let news = (self.st.cfg.bar.edge.upright() || self.st.cfg.island()).then(|| self.st.pill_news()).flatten();
         if news != self.told {
             self.st.told_until = news.is_some().then(|| Instant::now() + TOLD);
             self.told = news;
@@ -2435,7 +2435,7 @@ impl App {
         let s = self.screens.iter().find(|s| s.input == win)?;
         let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
         let what = self.st.pill(s.m.id);
-        if s.edge.upright() {
+        if s.edge.upright() || self.st.cfg.island() {
             return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
         (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
@@ -2854,7 +2854,9 @@ impl App {
         let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
         let toast = st.cfg.alerts.card == Corner::Off && st.toast.as_ref().is_some_and(|t| t.until > now);
         let told = st.tells(monitor) && (code || toast);
-        st.voice.speak != Speak::Off || st.hands.step.is_some() || level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing)
+        // At the top it is in nobody's way, and does not come and go with the bar.
+        let island = st.cfg.island() && st.pill(monitor) != Pill::Idle;
+        st.voice.speak != Speak::Off || st.hands.step.is_some() || level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing || island)
     }
     /// Where the pointer is on the desktop, or where a finger was a moment ago. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -2950,6 +2952,7 @@ impl App {
             What::Widget(i) => *i,
             What::Weather | What::Calendar | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
+            What::Clips | What::Chat if self.st.cfg.island() => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };

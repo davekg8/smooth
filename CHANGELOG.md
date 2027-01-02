@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.13.0
+
+### New
+
+- An island at the top of the screen takes over from the pill of the bar. Notifications, login codes, the volume, the brightness, your voice and
+  what Claude is doing come down from the edge, and go when they are over.
+- Music, a timer, the next event and agents at work stay there as a small sign. Point at it and it grows, with the keys for the music; a
+  click opens the home panel out of it.
+- With nothing going on, nothing is there. The home panel then opens from the clock or with Win+N, and Start, the chat and the clipboard open
+  at the bar.
+- It can be switched off under Settings → Islands → "Island at the top". Then the pill is on the bar again. It needs the bar at the bottom.
+
 ## 0.12.0
 
 This brings in what is new in versions 0.7.0, 0.7.1 and 0.7.2 of [Smooth](https://github.com/fursonek/smooth/releases), made by its author
