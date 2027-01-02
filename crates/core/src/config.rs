@@ -54,10 +54,6 @@ choice!(
     TalkKey { RightCtrl, RightShift, F9, Off }
 );
 choice!(
-    /// The part of the bar an island is in.
-    Zone { Middle, Left, Right }
-);
-choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
@@ -264,11 +260,7 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
-    /// From left to right, all three parts of the bar.
     pub order: Vec<Island>,
-    /// Those at the edges of the screen; the others are in the middle.
-    pub left: Vec<Island>,
-    pub right: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -301,13 +293,6 @@ impl Bar {
             if !self.order.contains(&Island::Tray) {
                 let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
                 self.order.insert(at, Island::Tray);
-                // In the same part of the bar, too.
-                for part in [&mut self.left, &mut self.right] {
-                    part.retain(|i| *i != Island::Tray);
-                    if part.contains(&Island::Status) {
-                        part.push(Island::Tray);
-                    }
-                }
             }
         }
     }
@@ -432,8 +417,6 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
-            left: vec![],
-            right: vec![],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -450,40 +433,6 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
         }
-    }
-}
-impl Bar {
-    pub fn zone(&self, i: Island) -> Zone {
-        if self.left.contains(&i) {
-            Zone::Left
-        } else if self.right.contains(&i) {
-            Zone::Right
-        } else {
-            Zone::Middle
-        }
-    }
-    /// Put an island into a part of the bar, in front of another one there or at its end.
-    pub fn put(&mut self, i: Island, z: Zone, before: Option<Island>) {
-        for v in [&mut self.left, &mut self.right, &mut self.order] {
-            v.retain(|x| *x != i);
-        }
-        match z {
-            Zone::Left => self.left.push(i),
-            Zone::Right => self.right.push(i),
-            Zone::Middle => {}
-        }
-        let at = before.and_then(|b| self.order.iter().position(|x| *x == b)).unwrap_or(self.order.len());
-        self.order.insert(at, i);
-        self.sort();
-    }
-    fn sort(&mut self) {
-        let mut order = std::mem::take(&mut self.order);
-        order.sort_by_key(|i| match self.zone(*i) {
-            Zone::Left => 0,
-            Zone::Middle => 1,
-            Zone::Right => 2,
-        });
-        self.order = order;
     }
 }
 impl Default for Home {
@@ -583,13 +532,6 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        for v in [&mut self.bar.left, &mut self.bar.right] {
-            let mut seen = std::collections::HashSet::new();
-            v.retain(|i| seen.insert(*i));
-        }
-        let left = self.bar.left.clone();
-        self.bar.right.retain(|i| !left.contains(i));
-        self.bar.sort();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -656,17 +598,6 @@ mod tests {
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
     #[test]
-    fn the_first_tray_pin_joins_the_clock_wherever_it_is() {
-        for zone in Zone::ALL.iter().copied() {
-            let mut c = Config::default();
-            c.bar.put(Island::Status, zone, None);
-            c.bar.toggle_tray_pin("app:chat:1");
-            assert_eq!(c.bar.zone(Island::Tray), zone);
-            assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]), "{:?}", c.bar.order);
-            assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
-        }
-    }
-    #[test]
     fn languages_round_trip() {
         for lang in ["auto", "en", "pl", "ru"] {
             let c = Config::parse(&format!("[general]\nlanguage = \"{lang}\"\n"));
@@ -683,22 +614,6 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
-    }
-    #[test]
-    fn islands_go_to_the_edges_and_back() {
-        use Island::*;
-        let mut b = Bar { order: vec![Cpu, Status, Pill, Apps], ..Default::default() };
-        b.put(Status, Zone::Right, None);
-        b.put(Apps, Zone::Left, None);
-        b.put(Cpu, Zone::Left, Some(Apps));
-        assert_eq!((b.order.as_slice(), b.zone(Pill)), ([Cpu, Apps, Pill, Status].as_slice(), Zone::Middle));
-        let c = Config { bar: b.clone(), ..Default::default() };
-        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
-        b.put(Cpu, Zone::Middle, None);
-        assert_eq!(b.order, [Apps, Pill, Cpu, Status]);
-        // Written by hand, in any order and in two places at once.
-        let c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"cpu\"]\nleft = [\"cpu\", \"cpu\"]\nright = [\"cpu\", \"status\"]\n").bar;
-        assert_eq!((c.order.as_slice(), c.right.as_slice()), ([Cpu, Pill, Apps, Status].as_slice(), [Status].as_slice()));
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

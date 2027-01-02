@@ -267,12 +267,6 @@ fn rows(l: &mut List, p: Page) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
-            l.section(tr("Where they are"));
-            for i in cfg.bar.order.iter().copied() {
-                let now = cfg.bar.zone(i);
-                let to = |z: Zone| -> Change { Rc::new(move |c: &mut Config| c.bar.put(i, z, None)) };
-                l.pick(island_name(i), "", &[(tr("Left"), Zone::Left), (tr("Middle"), Zone::Middle), (tr("Right"), Zone::Right)].map(|(n, z)| (n, now == z, to(z))));
-            }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
