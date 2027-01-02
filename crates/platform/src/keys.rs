@@ -729,7 +729,7 @@ mod tests {
         above_tab: false,
         deaf: false,
         locked: false,
-        talk: 0xA3,
+        talk: 0,
         stop: false,
     };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
