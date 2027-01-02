@@ -805,7 +805,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, talk: 0, ..ALL };
+        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, ..ALL };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -868,7 +868,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, volume: false, clips: false, notes: false, talk: 0, ..ALL };
+            let on = On { win_only, win: false, volume: false, clips: false, notes: false, ..ALL };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
@@ -1281,20 +1281,20 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, notes: false, talk: 0, ..ALL };
+        let off = On { win: false, alt_tab: false, volume: false, clips: false, notes: false, ..ALL };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }
     #[test]
     fn talking_is_holding_one_key_alone() {
-        let talk = |keys: &[(u16, bool)]| run(&mut Machine::default(), &ALL, keys).into_iter().map(|v| (v.key, v.swallow)).collect::<Vec<_>>();
+        let talk = |keys: &[(u16, bool)]| run(&mut Machine::default(), &On { talk: 0xA3, ..ALL }, keys).into_iter().map(|v| (v.key, v.swallow)).collect::<Vec<_>>();
         const R: u16 = 0xA3;
         assert_eq!(talk(&[(R, true), (R, true), (R, false)]), [(Some(Key::Talk), false), (None, false), (Some(Key::TalkEnd), false)]);
         // Right Ctrl+C is a shortcut, and what is let go afterwards ends nothing.
         assert_eq!(talk(&[(R, true), (0x43, true), (0x43, false), (R, false)]), [(Some(Key::Talk), false), (Some(Key::TalkOff), false), (None, false), (None, false)]);
         assert_eq!(talk(&[(0xA0, true), (R, true), (R, false)]), [(None, false); 3]);
         let mut m = Machine::default();
-        assert!(run(&mut m, &On { talk: 0, ..ALL }, &[(R, true), (R, false)]).iter().all(|v| v.key.is_none()));
+        assert!(run(&mut m, &ALL, &[(R, true), (R, false)]).iter().all(|v| v.key.is_none()));
     }
 
     // A remapping tool such as PowerToys that swaps Win and Alt, as on a Mac keyboard. A hook installed after the
